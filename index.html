@@ -96,6 +96,10 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#00c853;margin-right:5px;box-shadow:0 0 6px #00c853}
 .offline-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:5px}
 .revolt-warn{background:rgba(255,82,82,.15);border:1px solid #ff5252;border-radius:10px;padding:10px;margin-bottom:12px;font-size:.8em;color:#ff8a80}
+.chat-msg{padding:8px 12px;margin-bottom:6px;border-radius:10px;background:#0a0e17;border:1px solid #1e2d45;font-size:.85em}
+.chat-msg .who{color:#4facfe;font-weight:700;font-size:.9em}
+.chat-msg .when{color:#556;font-size:.7em;float:right}
+.chat-msg .txt{color:#e8eef7;margin-top:2px;word-break:break-word}
 </style>
 </head>
 <body>
@@ -109,6 +113,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
     <div class="feature"><span class="ico">⚔️</span> Exércitos, batalhões e guerras épicas</div>
     <div class="feature"><span class="ico">🤝</span> Alianças, acordos e diplomacia profunda</div>
     <div class="feature"><span class="ico">💰</span> Economia realista, moedas próprias e bancos</div>
+    <div class="feature"><span class="ico">💬</span> Chat ao vivo entre jogadores do mundo</div>
     <div class="feature"><span class="ico">👑</span> Estados fantoche, títulos e dominação mundial</div>
   </div>
   <button class="btn-primary" onclick="goAuth()">JOGAR</button>
@@ -187,11 +192,21 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
       <div class="panel-header"><h3>🏆 Títulos</h3><button class="close-btn" onclick="closePanel('panel-titles')">✕</button></div>
       <div id="titles-list"></div>
     </div>
+
+    <div id="panel-chat" class="panel">
+      <div class="panel-header"><h3>💬 Chat Global</h3><button class="close-btn" onclick="closePanel('panel-chat')">✕</button></div>
+      <div id="chat-messages" style="max-height:60vh;overflow-y:auto;margin-bottom:12px;padding:8px;background:#0a0e17;border-radius:10px;border:1px solid #1e2d45"></div>
+      <div style="display:flex;gap:6px">
+        <input id="chat-input" placeholder="Digite uma mensagem..." style="margin-bottom:0;flex:1" onkeydown="if(event.key==='Enter') sendChat()">
+        <button class="action-btn green" onclick="sendChat()" style="white-space:nowrap">Enviar</button>
+      </div>
+    </div>
   </div>
   <div class="bottom-nav">
     <button class="nav-btn active" onclick="openPanel('panel-build',this)"><span class="ico">🏗️</span>Construir</button>
     <button class="nav-btn" onclick="openPanel('panel-army',this)"><span class="ico">⚔️</span>Exército</button>
     <button class="nav-btn" onclick="openPanel('panel-diplo',this)"><span class="ico">🤝</span>Diplomacia</button>
+    <button class="nav-btn" onclick="openPanel('panel-chat',this)"><span class="ico">💬</span>Chat</button>
     <button class="nav-btn" onclick="openPanel('panel-titles',this)"><span class="ico">🏆</span>Títulos</button>
     <button class="nav-btn" onclick="openPanel('panel-config',this)"><span class="ico">⚙️</span>Config</button>
   </div>
@@ -199,7 +214,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 
 <div class="modal" id="modal-paz"><div class="modal-box"><h3>🕊️ Pedido de Paz</h3><p style="color:#8aa4c8;font-size:.85em;margin-bottom:14px">Escolha o que fazer:</p><button class="btn-full" onclick="peaceOption('take')">Tomar todo o território</button><button class="btn-full" onclick="peaceOption('return')">Devolver território</button><button class="btn-full" style="background:linear-gradient(135deg,#ff5252,#ff1744);color:#fff" onclick="peaceOption('puppet')">Tornar Estado Fantoche</button><button class="btn-ghost" onclick="closeModal('modal-paz')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras</option></select><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
+<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras (território específico)</option></select><input id="donate-land-iso" placeholder="Sigla do território (ex: ARG, CHL)" style="display:none"><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
 
 <div class="modal" id="modal-ally"><div class="modal-box"><h3>🤝 Criar Aliança</h3><input id="ally-name" placeholder="Nome"><input id="ally-sigla" placeholder="Sigla"><input id="ally-desc" placeholder="Descrição"><select id="ally-type"><option value="militar">Militar</option><option value="economica">Econômica</option><option value="comercial">Comercial</option><option value="geral">Geral</option></select><button class="btn-full" onclick="confirmAlly()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-ally')">Cancelar</button></div></div>
 
@@ -429,18 +444,20 @@ async function createInitialState(cid){
   checkAdmin();
   const cur = CURRENCIES[profile.country];
   if(cur){ const el=document.getElementById('st-currency'); if(el) el.textContent = cur.symbol; }
+  startChat();
 }
 
 // ============ MAPA COM ZOOM E ARRASTAR ============
 let mapZoom = 1, mapPanX = 0, mapPanY = 0, mapDragging = false, mapStartX = 0, mapStartY = 0;
 
 async function renderMap(){
-  const container = document.getElementById('map-container');
   const svg = document.getElementById('map-svg');
-  try{
-    const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
-    mapData = await res.json();
-  }catch(e){ svg.innerHTML = '<text x="500" y="250" fill="#8aa4c8" text-anchor="middle" font-size="20">Mapa indisponível</text>'; return; }
+  if(!mapData){
+    try{
+      const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
+      mapData = await res.json();
+    }catch(e){ svg.innerHTML = '<text x="500" y="250" fill="#8aa4c8" text-anchor="middle" font-size="20">Mapa indisponível</text>'; return; }
+  }
   const {data:allGS} = await sb.from('game_states').select('*');
   const owners = {};
   (allGS||[]).forEach(g=>{ (g.territories||[]).forEach(t=>owners[t]=g.country); });
@@ -466,10 +483,10 @@ async function renderMap(){
     html += `<path class="${cls}" d="${path}" data-iso="${iso}" onclick="onMapClick('${iso}')"/>`;
   });
   svg.innerHTML = `<g id="map-group">${html}</g>`;
-  setupMapControls(svg, container);
+  setupMapControls(svg);
 }
 
-function setupMapControls(svg, container){
+function setupMapControls(svg){
   const g = document.getElementById('map-group');
   if(!g) return;
   const applyTransform = ()=>{ g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); };
@@ -729,7 +746,7 @@ function advanceTroops(){
   const anim = document.getElementById('battle-anim');
   anim.classList.add('active'); beep(200,0.3);
   setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
-    }// ============ DIPLOMACIA ============
+                }// ============ DIPLOMACIA ============
 function diploTab(t, el){ currentDiploTab=t; document.querySelectorAll('#panel-diplo .tab').forEach(x=>x.classList.remove('active')); if(el) el.classList.add('active'); renderDiplo(); }
 async function renderDiplo(){
   const c = document.getElementById('diplo-content');
@@ -772,6 +789,12 @@ function openDonate(id,name){ donateTargetId=id; document.getElementById('donate
 async function confirmDonate(){
   const amt = parseInt(document.getElementById('donate-amount').value);
   const type = document.getElementById('donate-type').value;
+  if(type==='land'){
+    const iso = document.getElementById('donate-land-iso').value.trim().toUpperCase();
+    if(!iso){ toast("❌ Digite a sigla do território"); return; }
+    await donateLand(donateTargetId, iso);
+    closeModal('modal-donate'); return;
+  }
   if(!amt || amt<=0){ toast("❌ Valor inválido"); return; }
   if(type==='money'){
     if(gameState.economy < amt){ toast("❌ Sem economia"); return; }
@@ -787,8 +810,20 @@ async function confirmDonate(){
     if(gameState.political < amt){ toast("❌ Sem poder político"); return; }
     gameState.political -= amt;
     await sb.from('game_states').update({political:gameState.political}).eq('user_id',user.id);
-  } else { toast("🗺️ Terras doadas!"); }
+  }
   closeModal('modal-donate'); updateStats(); toast("💸 Doação enviada!");
+}
+async function donateLand(targetCountry, iso){
+  if(!(gameState.territories||[]).includes(iso)){ toast("❌ Você não possui esse território"); return; }
+  gameState.territories = gameState.territories.filter(t=>t!==iso);
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
+  if(tg){
+    const nt = [...new Set([...(tg.territories||[]), iso])];
+    await sb.from('game_states').update({territories:nt}).eq('country',targetCountry);
+  }
+  await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
+  toast(`🗺️ Território ${iso} doado para ${targetCountry}!`);
+  await renderMap();
 }
 async function confirmAlly(){
   const name = document.getElementById('ally-name').value.trim();
@@ -913,6 +948,36 @@ async function showOnline(){
   list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
   document.getElementById('modal-online').classList.add('open');
 }
+
+// ============ CHAT ============
+let chatInterval = null;
+function startChat(){
+  if(chatInterval) clearInterval(chatInterval);
+  loadChat();
+  chatInterval = setInterval(loadChat, 5000);
+}
+async function loadChat(){
+  if(!document.getElementById('panel-chat').classList.contains('open')) return;
+  const {data:msgs} = await sb.from('chat_messages').select('*').order('created_at',{ascending:false}).limit(50);
+  const box = document.getElementById('chat-messages');
+  if(!box) return;
+  box.innerHTML = (msgs||[]).reverse().map(m=>{
+    const when = new Date(m.created_at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+    return `<div class="chat-msg"><span class="who">${m.nick}</span> <span class="when">${when}</span><div class="txt">${escapeHtml(m.message)}</div></div>`;
+  }).join('') || '<p style="color:#8aa4c8;font-size:.8em;text-align:center">Nenhuma mensagem ainda. Seja o primeiro!</p>';
+  box.scrollTop = box.scrollHeight;
+}
+function escapeHtml(t){ return (t||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function sendChat(){
+  const inp = document.getElementById('chat-input');
+  const msg = inp.value.trim();
+  if(!msg) return;
+  if(msg.length > 300){ toast("❌ Mensagem muito longa (máx 300)"); return; }
+  await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: msg});
+  inp.value = '';
+  loadChat();
+}
+
 async function openAdminPanel(){
   const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
   const {data:allP} = await sb.from('players').select('*');
@@ -991,52 +1056,32 @@ async function checkAdmin(){
   }catch(e){}
 }
 
-(async ()=>{
-  const savedNick = localStorage.getItem('geo_nick');
-  if(savedNick){
-    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
-    if(p){
-      profile = p; user = {id: p.user_id};
-      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
-      if(profile.country){ await enterGame(); }
-      else { showScreen('screen-select'); await renderCountries(); }
-    }
-  }
-  checkAdmin();
 // ============ ATUALIZAÇÃO AUTOMÁTICA EM TEMPO REAL ============
 setInterval(async ()=>{
   if(!gameState || !user || !profile) return;
   try {
-    // Atualiza o próprio estado (economia, população, exército)
     const {data:gs} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
     if(gs){ gameState = gs; updateStats(); applyDate(); }
-
-    // Atualiza o mapa (territórios conquistados pelos outros)
     await renderMap();
-
-    // Atualiza a diplomacia se o painel estiver aberto
-    if(document.getElementById('panel-diplo').classList.contains('open')){
-      await renderDiplo();
-    }
-
-    // Atualiza a lista de online se o modal estiver aberto
+    if(document.getElementById('panel-diplo').classList.contains('open')) await renderDiplo();
     if(document.getElementById('modal-online').classList.contains('open')){
       const {data:ps} = await sb.from('players').select('*');
       const list = document.getElementById('online-list');
       if(list) list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
     }
-
-    // Atualiza o painel admin se estiver aberto
-    if(document.getElementById('modal-admin')?.classList.contains('open')){
-      await openAdminPanel();
-    }
-
-    // Marca o jogador como online
+    if(document.getElementById('modal-admin')?.classList.contains('open')) await openAdminPanel();
     await sb.from('players').update({online:true}).eq('user_id', user.id);
   } catch(e){}
 }, 15000);
 
-// AUTO-LOGIN (mantém o final do arquivo)
+// ============ MOSTRAR CAMPO DE TERRITÓRIO NO MODAL DONATE ============
+document.addEventListener('change', (e)=>{
+  if(e.target.id === 'donate-type'){
+    const land = document.getElementById('donate-land-iso');
+    if(land) land.style.display = e.target.value === 'land' ? 'block' : 'none';
+  }
+});
+
 (async ()=>{
   const savedNick = localStorage.getItem('geo_nick');
   if(savedNick){
