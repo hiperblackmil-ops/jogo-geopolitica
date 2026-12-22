@@ -1251,6 +1251,109 @@ setInterval(async ()=>{
   }
   checkAdmin();
 })();
+  // ============ MAPA TOTALMENTE COLORIDO ============
+const FLAG_COLORS = {
+  PRT:"#046a38", NLD:"#ae1c28", BEL:"#fae042", POL:"#dc143c", UKR:"#0057b7",
+  SWE:"#006aa7", NOR:"#ba0c2f", DNK:"#c8102e", FIN:"#003580", CHE:"#ff0000",
+  AUT:"#ed2939", GRC:"#0d5eaf", IRL:"#169b62", ISL:"#02529c", CZE:"#11457e",
+  SVK:"#ee1c25", HUN:"#436f4d", ROU:"#002b7f", BGR:"#00966e", SRB:"#c6363c",
+  HRV:"#ff0000", SVN:"#005da4", BIH:"#002f6c", ALB:"#e41e20", MKD:"#d20000",
+  MAR:"#c1272d", DZA:"#006233", TUN:"#e70013", LBY:"#239e46", SDN:"#d21034",
+  ETH:"#078930", KEN:"#006600", TZA:"#1eb53a", UGA:"#fcdc04", GHA:"#006b3f",
+  NGA:"#008751", CMR:"#007a5e", CIV:"#f77f00", SEN:"#00853f", MLI:"#14b53a",
+  COL:"#fcd116", VEN:"#cf142b", CHL:"#0039a6", PER:"#d91023", ECU:"#ffdd00",
+  BOL:"#d52b1e", PRY:"#0038a8", URY:"#0038a8", CUB:"#002a8f", DOM:"#002d62",
+  GTM:"#4997d0", HND:"#0073cf", SLV:"#0f47af", NIC:"#0067c6", CRI:"#002b7f",
+  PAN:"#005293", JAM:"#009b3a", HTI:"#00209f", BHS:"#00778b",
+  IRQ:"#ce1126", IRN:"#239f40", ISR:"#0038b8", JOR:"#007a3d", LBN:"#ed1c24",
+  SYR:"#ce1126", KWT:"#007a3d", QAT:"#8a1538", ARE:"#00732f", OMN:"#db161b",
+  YEM:"#ce1126", AFG:"#000000", PAK:"#01411c", BGD:"#006a4e", LKA:"#8d153a",
+  NPL:"#dc143c", MMR:"#fecb00", THA:"#a51931", VNM:"#da251d", KHM:"#032ea1",
+  LAO:"#ce1126", MYS:"#cc0001", SGP:"#ef3340", IDN:"#ce1126", PHL:"#0038a8",
+  TWN:"#fe0000", MNG:"#c4272f", KAZ:"#00afca", UZB:"#1eb53a", TKM:"#00843d",
+  KGZ:"#e8112d", TJK:"#cc0000", AZE:"#00b5e2", ARM:"#d90012", GEO:"#ff0000",
+  NZL:"#00247d", FJI:"#68bd45", PNG:"#ce1126", MDG:"#fc3d32", MOZ:"#009739",
+  ZMB:"#198a00", ZWE:"#006400", NAM:"#003580", BWA:"#75aadb", AGO:"#ce1126",
+  COD:"#007fff", COG:"#009543", GAB:"#009e60", TCD:"#002664", NER:"#e05206",
+  BEN:"#008751", TGO:"#006a4e", GIN:"#ce1126", SLE:"#1eb53a", LBR:"#002868",
+  MRT:"#006233", SOM:"#4189dd", ERI:"#12ad2b", DJI:"#6ab2e7", RWA:"#00a1de",
+  BDI:"#ce1126", MWI:"#000000", LSO:"#00209f", SWZ:"#3e5eb9", MUS:"#ea2839",
+  SYC:"#003f87", CPV:"#003893", STP:"#009e42", GNB:"#ce1126", GMB:"#0c1c8c",
+  SUR:"#377e3f", GUY:"#009e49", BLZ:"#003f87", BRB:"#00267f", TTO:"#ce1126",
+  LCA:"#66ccff", VCT:"#009e60", GRD:"#ce1126", ATG:"#ce1126", DMA:"#006b3f",
+  KNA:"#009e49", BRN:"#f7e017", TLS:"#dc241f", MHL:"#003893", PLW:"#4aadd6",
+  FSM:"#75b2dd", NRU:"#002170", KIR:"#ce1126", TUV:"#00247d", SAM:"#002b7f",
+  TON:"#c10000", VUT:"#009543", SLB:"#0051ba"
+};
+
+function hashCode(str){
+  let h = 0;
+  for(let i=0;i<str.length;i++){ h = str.charCodeAt(i) + ((h<<5)-h); }
+  return Math.abs(h);
+}
+
+function countryColor(code){
+  if(!code) return "#2a4a6a";
+  const c = (COUNTRIES||[]).find(x=>x.id===code);
+  if(c && c.color) return c.color;
+
+  let base = FLAG_COLORS[code];
+  if(!base){
+    const h = hashCode(code) % 360;
+    const s = 55 + (hashCode(code+"s") % 30);
+    const l = 35 + (hashCode(code+"l") % 25);
+    return `hsl(${h}, ${s}%, ${l}%)`;
+  }
+
+  // Ajuste leve no brilho para evitar cores idênticas repetidas
+  const adj = (hashCode(code) % 15) - 7;
+  const rgb = parseInt(base.slice(1),16);
+  let r=(rgb>>16)&255, g=(rgb>>8)&255, b=rgb&255;
+  r=Math.max(0,Math.min(255,r+adj));
+  g=Math.max(0,Math.min(255,g+adj));
+  b=Math.max(0,Math.min(255,b+adj));
+  return '#' + ((1<<24)+(r<<16)+(g<<8)+b).toString(16).slice(1);
+}
+
+async function renderMap(){
+  const svg = document.getElementById('map-svg');
+  if(!mapData){
+    try{
+      const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
+      mapData = await res.json();
+    }catch(e){ svg.innerHTML = '<text x="500" y="250" fill="#8aa4c8" text-anchor="middle" font-size="20">Mapa indisponível</text>'; return; }
+  }
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const owners = {};
+  (allGS||[]).forEach(g=>{ (g.territories||[]).forEach(t=>owners[t]=g.country); });
+
+  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  mapData.features.forEach(f=>{
+    const c = f.geometry.coordinates.flat(3);
+    for(let i=0;i<c.length;i+=2){ const x=c[i],y=c[i+1]; if(x<minX)minX=x; if(x>maxX)maxX=x; if(y<minY)minY=y; if(y>maxY)maxY=y; }
+  });
+  const w=maxX-minX, h=maxY-minY;
+  let html='';
+  mapData.features.forEach((f)=>{
+    const rawIso = f.properties.iso_a3;
+    const iso = (rawIso && rawIso !== "-99") ? rawIso : (f.id || rawIso);
+    const owner = owners[iso] || null;
+    let fill = owner ? countryColor(owner) : countryColor(iso);
+    let cls = 'map-country';
+    if(owner === profile.country){ cls += ' mine'; }
+    else if(owner && isAlly(owner)){ cls += ' ally'; }
+    else if(owner){ cls += ' enemy'; }
+    let path='';
+    if(f.geometry.type==='Polygon'){
+      f.geometry.coordinates.forEach(poly=>{ path+='M'+poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; });
+    } else if(f.geometry.type==='MultiPolygon'){
+      f.geometry.coordinates.forEach(poly=>{ poly.forEach(ring=>{ path+='M'+ring.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; }); });
+    }
+    html += `<path class="${cls}" d="${path}" data-iso="${iso}" fill="${fill}" onclick="onMapClick('${iso}')"/>`;
+  });
+  svg.innerHTML = `<g id="map-group">${html}</g>`;
+  setupMapControls(svg);
+    }
 </script>
 </body>
 </html>
