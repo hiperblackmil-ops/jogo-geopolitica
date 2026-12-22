@@ -1003,6 +1003,52 @@ async function checkAdmin(){
     }
   }
   checkAdmin();
+// ============ ATUALIZAÇÃO AUTOMÁTICA EM TEMPO REAL ============
+setInterval(async ()=>{
+  if(!gameState || !user || !profile) return;
+  try {
+    // Atualiza o próprio estado (economia, população, exército)
+    const {data:gs} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
+    if(gs){ gameState = gs; updateStats(); applyDate(); }
+
+    // Atualiza o mapa (territórios conquistados pelos outros)
+    await renderMap();
+
+    // Atualiza a diplomacia se o painel estiver aberto
+    if(document.getElementById('panel-diplo').classList.contains('open')){
+      await renderDiplo();
+    }
+
+    // Atualiza a lista de online se o modal estiver aberto
+    if(document.getElementById('modal-online').classList.contains('open')){
+      const {data:ps} = await sb.from('players').select('*');
+      const list = document.getElementById('online-list');
+      if(list) list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
+    }
+
+    // Atualiza o painel admin se estiver aberto
+    if(document.getElementById('modal-admin')?.classList.contains('open')){
+      await openAdminPanel();
+    }
+
+    // Marca o jogador como online
+    await sb.from('players').update({online:true}).eq('user_id', user.id);
+  } catch(e){}
+}, 15000);
+
+// AUTO-LOGIN (mantém o final do arquivo)
+(async ()=>{
+  const savedNick = localStorage.getItem('geo_nick');
+  if(savedNick){
+    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
+    if(p){
+      profile = p; user = {id: p.user_id};
+      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
+    }
+  }
+  checkAdmin();
 })();
 </script>
 </body>
