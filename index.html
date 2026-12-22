@@ -54,11 +54,8 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 #map-container{position:absolute;inset:0;overflow:hidden;background:radial-gradient(circle at center,#0f1a2e,#0a0e17);touch-action:none}
 #map-svg{width:100%;height:100%;display:block;cursor:grab}
 #map-svg:active{cursor:grabbing}
-.map-country{fill:#2a4a6a;stroke:#0a0e17;stroke-width:.5;cursor:pointer;transition:fill .2s}
-.map-country:hover{fill:#4facfe}
-.map-country.mine{fill:#00c853}
-.map-country.enemy{fill:#ff5252}
-.map-country.ally{fill:#00bcd4}
+.map-country{stroke:#0a0e17;stroke-width:.5;cursor:pointer;transition:filter .15s,stroke .2s}
+.map-country:hover{filter:brightness(1.45)}
 #zoom-controls{position:absolute;bottom:16px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:30}
 #zoom-controls button{width:42px;height:42px;border-radius:50%;background:#1e2d45;color:#4facfe;border:1px solid #4facfe;font-size:1.3em;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.5)}
 .bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
@@ -111,7 +108,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
   <h1>🌍 GEOPOLÍTICA</h1>
   <p class="tagline">Domine nações. Construa impérios. Conquiste o mundo.</p>
   <div class="feature-list">
-    <div class="feature"><span class="ico">🗺️</span> Mapa-múndi interativo com zoom e dominação gradual</div>
+    <div class="feature"><span class="ico">🗺️</span> Mapa-múndi colorido com zoom e dominação gradual</div>
     <div class="feature"><span class="ico">⚔️</span> Exércitos, batalhões, guerras e passagem com dano</div>
     <div class="feature"><span class="ico">🤝</span> Alianças, acordos, organizações e Estados Fantoche</div>
     <div class="feature"><span class="ico">💰</span> Economia realista, moedas próprias e bancos</div>
@@ -234,26 +231,26 @@ const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const COUNTRIES = [
-  {id:"BRA",name:"Brasil",flag:"🇧🇷",pop:215000000,eco:1800,resources:["ferro","petroleo","ouro","madeira"]},
-  {id:"USA",name:"EUA",flag:"🇺🇸",pop:334000000,eco:25000,resources:["petroleo","ouro","carvao","gas"]},
-  {id:"CHN",name:"China",flag:"🇨🇳",pop:1410000000,eco:18000,resources:["terras_raras","carvao","ferro","ouro"]},
-  {id:"RUS",name:"Rússia",flag:"🇷🇺",pop:144000000,eco:2200,resources:["gas","petroleo","ferro","diamante"]},
-  {id:"IND",name:"Índia",flag:"🇮🇳",pop:1410000000,eco:3500,resources:["ferro","carvao","ouro","algodao"]},
-  {id:"JPN",name:"Japão",flag:"🇯🇵",pop:125000000,eco:5000,resources:["terras_raras","ferro","prata"]},
-  {id:"DEU",name:"Alemanha",flag:"🇩🇪",pop:84000000,eco:4500,resources:["carvao","ferro","sal"]},
-  {id:"GBR",name:"Reino Unido",flag:"🇬🇧",pop:68000000,eco:3200,resources:["petroleo","carvao","ferro"]},
-  {id:"FRA",name:"França",flag:"🇫🇷",pop:68000000,eco:3000,resources:["ferro","carvao","urânio"]},
-  {id:"ITA",name:"Itália",flag:"🇮🇹",pop:59000000,eco:2200,resources:["maquinas","ferro","madeira"]},
-  {id:"CAN",name:"Canadá",flag:"🇨🇦",pop:38000000,eco:2000,resources:["petroleo","ouro","madeira","urânio"]},
-  {id:"AUS",name:"Austrália",flag:"🇦🇺",pop:26000000,eco:1600,resources:["ferro","carvao","ouro","urânio"]},
-  {id:"MEX",name:"México",flag:"🇲🇽",pop:128000000,eco:1400,resources:["prata","petroleo","ouro"]},
-  {id:"ARG",name:"Argentina",flag:"🇦🇷",pop:46000000,eco:650,resources:["prata","carvao","madeira"]},
-  {id:"ZAF",name:"África do Sul",flag:"🇿🇦",pop:60000000,eco:400,resources:["ouro","diamante","carvao"]},
-  {id:"EGY",name:"Egito",flag:"🇪🇬",pop:110000000,eco:400,resources:["petroleo","gas","ouro"]},
-  {id:"SAU",name:"Arábia Saudita",flag:"🇸🇦",pop:36000000,eco:1100,resources:["petroleo","gas","ouro"]},
-  {id:"TUR",name:"Turquia",flag:"🇹🇷",pop:85000000,eco:900,resources:["ferro","carvao","ouro"]},
-  {id:"KOR",name:"Coreia do Sul",flag:"🇰🇷",pop:51000000,eco:1700,resources:["terras_raras","ferro"]},
-  {id:"ESP",name:"Espanha",flag:"🇪🇸",pop:48000000,eco:1400,resources:["ferro","carvao","sal"]}
+  {id:"BRA",name:"Brasil",flag:"🇧🇷",color:"#00a859",pop:215000000,eco:1800,resources:["ferro","petroleo","ouro","madeira"]},
+  {id:"USA",name:"EUA",flag:"🇺🇸",color:"#3c3b6e",pop:334000000,eco:25000,resources:["petroleo","ouro","carvao","gas"]},
+  {id:"CHN",name:"China",flag:"🇨🇳",color:"#de2910",pop:1410000000,eco:18000,resources:["terras_raras","carvao","ferro","ouro"]},
+  {id:"RUS",name:"Rússia",flag:"🇷🇺",color:"#0039a6",pop:144000000,eco:2200,resources:["gas","petroleo","ferro","diamante"]},
+  {id:"IND",name:"Índia",flag:"🇮🇳",color:"#ff9933",pop:1410000000,eco:3500,resources:["ferro","carvao","ouro","algodao"]},
+  {id:"JPN",name:"Japão",flag:"🇯🇵",color:"#bc002d",pop:125000000,eco:5000,resources:["terras_raras","ferro","prata"]},
+  {id:"DEU",name:"Alemanha",flag:"🇩🇪",color:"#e5b80b",pop:84000000,eco:4500,resources:["carvao","ferro","sal"]},
+  {id:"GBR",name:"Reino Unido",flag:"🇬🇧",color:"#012169",pop:68000000,eco:3200,resources:["petroleo","carvao","ferro"]},
+  {id:"FRA",name:"França",flag:"🇫🇷",color:"#0055a4",pop:68000000,eco:3000,resources:["ferro","carvao","urânio"]},
+  {id:"ITA",name:"Itália",flag:"🇮🇹",color:"#008c45",pop:59000000,eco:2200,resources:["maquinas","ferro","madeira"]},
+  {id:"CAN",name:"Canadá",flag:"🇨🇦",color:"#d80621",pop:38000000,eco:2000,resources:["petroleo","ouro","madeira","urânio"]},
+  {id:"AUS",name:"Austrália",flag:"🇦🇺",color:"#00247d",pop:26000000,eco:1600,resources:["ferro","carvao","ouro","urânio"]},
+  {id:"MEX",name:"México",flag:"🇲🇽",color:"#006847",pop:128000000,eco:1400,resources:["prata","petroleo","ouro"]},
+  {id:"ARG",name:"Argentina",flag:"🇦🇷",color:"#74acdf",pop:46000000,eco:650,resources:["prata","carvao","madeira"]},
+  {id:"ZAF",name:"África do Sul",flag:"🇿🇦",color:"#007749",pop:60000000,eco:400,resources:["ouro","diamante","carvao"]},
+  {id:"EGY",name:"Egito",flag:"🇪🇬",color:"#ce1126",pop:110000000,eco:400,resources:["petroleo","gas","ouro"]},
+  {id:"SAU",name:"Arábia Saudita",flag:"🇸🇦",color:"#165d31",pop:36000000,eco:1100,resources:["petroleo","gas","ouro"]},
+  {id:"TUR",name:"Turquia",flag:"🇹🇷",color:"#e30a17",pop:85000000,eco:900,resources:["ferro","carvao","ouro"]},
+  {id:"KOR",name:"Coreia do Sul",flag:"🇰🇷",color:"#cd2e3a",pop:51000000,eco:1700,resources:["terras_raras","ferro"]},
+  {id:"ESP",name:"Espanha",flag:"🇪🇸",color:"#aa151b",pop:48000000,eco:1400,resources:["ferro","carvao","sal"]}
 ];
 
 const CURRENCIES = {
@@ -460,7 +457,27 @@ async function createInitialState(cid){
   }
 }
 
-// ============ MAPA, ZOOM E ARRASTAR ============
+// ============ MAPA COLORIDO POR BANDEIRA, ZOOM E ARRASTAR ============
+function countryColor(code){
+  const c = COUNTRIES.find(x=>x.id===code);
+  return c ? c.color : "#2a4a6a";
+}
+function isAlly(countryId){
+  if(!countryId || countryId === profile.country) return false;
+  if((gameState.ally_countries||[]).includes(countryId)) return true;
+  return (gameState.allies||[]).some(a => typeof a === 'string' && a.toUpperCase().includes(countryId));
+}
+function isAtWar(countryId){
+  return (gameState.wars_declared||[]).includes(countryId);
+}
+function mixColor(a, b, t){
+  const c1 = parseInt(a.slice(1),16), c2 = parseInt(b.slice(1),16);
+  const r1=(c1>>16)&255, g1=(c1>>8)&255, b1=c1&255;
+  const r2=(c2>>16)&255, g2=(c2>>8)&255, b2=c2&255;
+  const r = Math.round(r1+(r2-r1)*t), g = Math.round(g1+(g2-g1)*t), bl = Math.round(b1+(b2-b1)*t);
+  return '#' + ((1<<24)+(r<<16)+(g<<8)+bl).toString(16).slice(1);
+}
+
 async function renderMap(){
   const svg = document.getElementById('map-svg');
   if(!mapData){
@@ -482,17 +499,18 @@ async function renderMap(){
   mapData.features.forEach((f)=>{
     const iso = f.properties.iso_a3 || f.id;
     const owner = owners[iso] || null;
-    let cls='map-country';
-    if(owner===profile.country) cls+=' mine';
-    else if(owner && isAlly(owner)) cls+=' ally';
-    else if(owner) cls+=' enemy';
+    let fill = owner ? countryColor(owner) : countryColor(iso);
+    let cls = 'map-country';
+    if(owner === profile.country){ cls += ' mine'; fill = countryColor(owner); }
+    else if(owner && isAlly(owner)){ cls += ' ally'; }
+    else if(owner){ cls += ' enemy'; }
     let path='';
     if(f.geometry.type==='Polygon'){
       f.geometry.coordinates.forEach(poly=>{ path+='M'+poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; });
     } else if(f.geometry.type==='MultiPolygon'){
       f.geometry.coordinates.forEach(poly=>{ poly.forEach(ring=>{ path+='M'+ring.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; }); });
     }
-    html += `<path class="${cls}" d="${path}" data-iso="${iso}" onclick="onMapClick('${iso}')"/>`;
+    html += `<path class="${cls}" d="${path}" data-iso="${iso}" fill="${fill}" onclick="onMapClick('${iso}')"/>`;
   });
   svg.innerHTML = `<g id="map-group">${html}</g>`;
   setupMapControls(svg);
@@ -531,23 +549,7 @@ function mapZoomOut(){ mapZoom=Math.max(0.5,mapZoom/1.2); applyMapTransform(); }
 function mapReset(){ mapZoom=1; mapPanX=0; mapPanY=0; applyMapTransform(); }
 function applyMapTransform(){ const g=document.getElementById('map-group'); if(g) g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); }
 
-// ============ SISTEMA DE GUERRA E DOMINAÇÃO ============
-function isAlly(countryId){
-  if(!countryId || countryId === profile.country) return false;
-  if((gameState.ally_countries||[]).includes(countryId)) return true;
-  return (gameState.allies||[]).some(a => typeof a === 'string' && a.toUpperCase().includes(countryId));
-}
-function isAtWar(countryId){
-  return (gameState.wars_declared||[]).includes(countryId);
-}
-function mixColor(a, b, t){
-  const c1 = parseInt(a.slice(1),16), c2 = parseInt(b.slice(1),16);
-  const r1=(c1>>16)&255, g1=(c1>>8)&255, b1=c1&255;
-  const r2=(c2>>16)&255, g2=(c2>>8)&255, b2=c2&255;
-  const r = Math.round(r1+(r2-r1)*t), g = Math.round(g1+(g2-g1)*t), bl = Math.round(b1+(b2-b1)*t);
-  return '#' + ((1<<24)+(r<<16)+(g<<8)+bl).toString(16).slice(1);
-}
-
+// ============ GUERRA E DOMINAÇÃO GRADUAL ============
 async function declareWarOn(targetCountry){
   if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
   if(gameState.political < 50){ toast("❌ Poder político insuficiente (precisa 50)"); return; }
@@ -570,9 +572,14 @@ async function onMapClick(iso){
   const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
 
   if(!owner){
+    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const gainedPop = Math.floor(tCo.pop * 0.85);
     gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
-    await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
-    selectedBattalion=null; await renderMap(); toast("🗺️ Território livre anexado!"); return;
+    gameState.population = (gameState.population||0) + gainedPop;
+    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id',user.id);
+    selectedBattalion=null; await renderMap(); updateStats();
+    toast(`🗺️ Território livre anexado! +${fmt(gainedPop)} habitantes`);
+    return;
   }
   if(owner.country===profile.country){ toast("🏠 Esse território já é seu"); return; }
   if(owner.eliminated){ toast("🏴 País já foi eliminado"); return; }
@@ -596,7 +603,6 @@ async function onMapClick(iso){
     selectedBattalion = null; renderArmy(); return;
   }
 
-  // GUERRA DECLARADA: ataque real com avanço gradual
   battleInProgress = true;
   const power = bat.soldiers*2 + bat.tanks*10;
   const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
@@ -623,20 +629,25 @@ async function onMapClick(iso){
   }
 
   if(win){
+    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const gainedPop = Math.floor(tCo.pop * 0.85);
+    const lostPop = Math.floor(tCo.pop);
     owner.territories = (owner.territories||[]).filter(t=>t!==iso);
+    owner.population = Math.max(0, (owner.population||0) - lostPop);
     gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    gameState.population = (gameState.population||0) + gainedPop;
     owner.army = Math.max(0,(owner.army||0)-100);
-    await sb.from('game_states').update({territories:owner.territories, army:owner.army}).eq('country', owner.country);
-    await sb.from('game_states').update({territories:gameState.territories}).eq('user_id', user.id);
+    await sb.from('game_states').update({territories:owner.territories, population:owner.population, army:owner.army}).eq('country', owner.country);
+    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id', user.id);
 
     if((owner.territories||[]).length === 0){
       await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
       toast(`🏴 ${owner.country} foi TOTALMENTE DOMINADO e saiu do jogo!`);
       await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado e saiu do jogo!`});
     } else {
-      toast(`🏆 VITÓRIA! ${iso} conquistado!`);
+      toast(`🏆 VITÓRIA! ${iso} conquistado! +${fmt(gainedPop)} habitantes`);
     }
-    await renderMap();
+    await renderMap(); updateStats();
   } else {
     bat.soldiers = Math.max(0, bat.soldiers-30);
     bat.tanks = Math.max(0, bat.tanks-3);
@@ -651,7 +662,11 @@ async function onMapClick(iso){
   renderArmy();
 }
 
-// ============ STATS, RELÓGIO E TURNOS ============
+// ============ POPULAÇÃO DINÂMICA E LIMITE DE EXÉRCITO ============
+function getMaxArmy(){
+  return Math.max(100, Math.floor((gameState?.population || 0) / 15));
+}
+
 function updateStats(){
   if(!gameState) return;
   document.getElementById('st-econ').textContent = fmt(gameState.economy);
@@ -659,25 +674,54 @@ function updateStats(){
   document.getElementById('st-labor').textContent = fmt(gameState.labor);
   document.getElementById('st-pol').textContent = fmt(gameState.political);
   document.getElementById('st-army').textContent = fmt(gameState.army);
+  const maxA = getMaxArmy();
+  const el = document.getElementById('st-army');
+  if(el) el.title = `Máx: ${fmt(maxA)} (pop/15)`;
 }
 function applyDate(){
   const d = gameState?.game_date || {day:10,month:12,year:1};
   document.getElementById('st-date').textContent = `${String(d.day).padStart(2,'0')}/${String(d.month).padStart(2,'0')}/${String(d.year).padStart(2,'0')}`;
 }
+
 function startGameClock(){
   if(gameTimeInterval) clearInterval(gameTimeInterval);
   gameTimeInterval = setInterval(async ()=>{
     if(!gameState || gameState.eliminated) return;
-    const d = gameState.game_date; d.day++;
+    const d = gameState.game_date || {day:10,month:12,year:1};
+    d.day++;
     if(d.day>30){ d.day=1; d.month++; if(d.month>12){ d.month=1; d.year++; } }
     gameState.game_date = d;
-    gameState.economy += Math.max(1, Math.floor(gameState.economy*0.002));
-    gameState.labor += Math.max(1, Math.floor(gameState.labor*0.001));
+
+    gameState.economy += Math.max(1, Math.floor((gameState.economy||0)*0.002));
+    gameState.labor += Math.max(1, Math.floor((gameState.labor||0)*0.001));
     gameState.political += 1;
+
+    const terrCount = Math.max(1, (gameState.territories||[]).length);
+    const tax = gameState.tax_rate ?? 10;
+    const rev = gameState.revolt_risk || 0;
+    let rate = 0.001;
+    rate += (terrCount - 1) * 0.0005;
+    const econPerCapita = (gameState.economy||0) / Math.max(1, (gameState.population||1)/1000000);
+    if(econPerCapita > 1) rate += 0.0005;
+    else if(econPerCapita < 0.1) rate -= 0.001;
+    if(tax > 30) rate -= (tax - 30) * 0.0002;
+    else if(tax <= 15) rate += 0.0003;
+    if(rev > 20) rate -= (rev - 20) * 0.0001;
+    rate = Math.max(-0.02, Math.min(0.02, rate));
+    const deltaPop = Math.floor((gameState.population||0) * rate);
+    gameState.population = Math.max(0, (gameState.population||0) + deltaPop);
+
     applyDate(); updateStats();
-    await sb.from('game_states').update({game_date:d,economy:gameState.economy,labor:gameState.labor,political:gameState.political}).eq('user_id',user.id);
+    await sb.from('game_states').update({
+      game_date:d,
+      economy:gameState.economy,
+      labor:gameState.labor,
+      political:gameState.political,
+      population:gameState.population
+    }).eq('user_id',user.id);
   }, 60000);
 }
+
 function startTurnTimer(){
   turnEnds = Date.now() + 10*60*1000;
   if(turnTimerInterval) clearInterval(turnTimerInterval);
@@ -729,11 +773,19 @@ function renderBuildContent(){
 async function build(id){
   const b = BUILDINGS.find(x=>x.id===id);
   if(!b || gameState.economy < b.cost){ toast("❌ Economia insuficiente"); return; }
+  const maxA = getMaxArmy();
   gameState.economy -= b.cost;
   gameState.buildings[id] = (gameState.buildings[id]||0)+1;
   if(id==='capital'){ gameState.political += 2; }
   if(id==='factory'){ gameState.labor += 50; }
-  if(id==='barracks'){ gameState.defense += 5; gameState.army += 50; }
+  if(id==='barracks'){
+    gameState.defense += 5;
+    if((gameState.army||0) < maxA){
+      gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+    } else {
+      toast("⚠️ Exército já está no limite máximo");
+    }
+  }
   if(id==='fortress'){ gameState.defense += 10; }
   if(id==='bank'){ gameState.economy += 100; }
   await sb.from('game_states').update({economy:gameState.economy,labor:gameState.labor,political:gameState.political,defense:gameState.defense,army:gameState.army,buildings:gameState.buildings}).eq('user_id',user.id);
@@ -770,7 +822,7 @@ async function prospectMineral(){
   toast(`⛏️ Minério descoberto: ${found}!`); updateStats(); renderBuildContent();
 }
 
-// ============ EXÉRCITO E BATALHÕES ============
+// ============ EXÉRCITO, BATALHÕES E TECNOLOGIA ============
 function armyTab(t, el){ currentArmyTab=t; document.querySelectorAll('#panel-army .tab').forEach(x=>x.classList.remove('active')); if(el) el.classList.add('active'); renderArmy(); }
 function selectBattalion(i){ selectedBattalion=i; toast(`✅ Batalhão ${i+1} selecionado! Toque num território do mapa.`); renderArmy(); }
 function renderArmy(){
@@ -801,14 +853,18 @@ function renderArmy(){
   }
 }
 async function recruit(id){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
   const u = UNITS.find(x=>x.id===id);
   if(!u) return;
   const techLvl = gameState.tech_level?.[u.id]||0;
   if(u.tech > techLvl){ toast("🔒 Tecnologia bloqueada"); return; }
   if(gameState.economy < u.cost){ toast("❌ Sem economia"); return; }
+  const maxA = getMaxArmy();
+  if((gameState.army||0) + 10 > maxA){ toast(`❌ Limite do exército atingido (${fmt(maxA)})`); return; }
   gameState.economy -= u.cost; gameState.army += 10;
   await sb.from('game_states').update({economy:gameState.economy,army:gameState.army}).eq('user_id',user.id);
-  toast(`✅ ${u.name} recrutado!`); updateStats(); renderArmy();
+  toast(`✅ ${u.name} recrutado! (${fmt(gameState.army)}/${fmt(maxA)})`);
+  updateStats(); renderArmy();
 }
 async function upgradeTech(id){
   const u = UNITS.find(x=>x.id===id);
@@ -822,12 +878,15 @@ async function upgradeTech(id){
 }
 async function createBattalion(){
   if(gameState.economy < 100){ toast("❌ Precisa de 100 de economia"); return; }
+  if((gameState.army||0) < 50){ toast("❌ Precisa de 50 de exército disponível"); return; }
   gameState.economy -= 100;
+  gameState.army -= 50;
   const bats = gameState.battalions||[];
   bats.push({name:`Batalhão ${bats.length+1}`, soldiers:50, tanks:5});
   gameState.battalions = bats;
-  await sb.from('game_states').update({economy:gameState.economy, battalions:bats}).eq('user_id',user.id);
-  toast("✅ Batalhão criado!"); updateStats(); renderArmy();
+  await sb.from('game_states').update({economy:gameState.economy, army:gameState.army, battalions:bats}).eq('user_id',user.id);
+  toast("✅ Batalhão criado! (50 soldados movidos para o batalhão)");
+  updateStats(); renderArmy();
 }
 async function moveBattalion(i){
   const anim = document.getElementById('battle-anim');
@@ -877,16 +936,18 @@ async function releasePuppet(p){
 async function annexPuppet(p){
   const {data:tg} = await sb.from('game_states').select('*').eq('country',p).single();
   if(!tg){ toast("❌ Fantoche não encontrado"); return; }
+  const gainedPop = Math.floor((tg.population||0) * 0.85);
   const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
   gameState.territories = newT;
+  gameState.population = (gameState.population||0) + gainedPop;
   gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
-  await sb.from('game_states').update({territories:newT, puppets:gameState.puppets}).eq('user_id',user.id);
-  await sb.from('game_states').update({territories:[], controlled_by:null}).eq('country',p);
-  toast(`👑 ${p} anexado aos seus territórios!`);
-  await renderMap(); renderDiplo();
+  await sb.from('game_states').update({territories:newT, puppets:gameState.puppets, population:gameState.population}).eq('user_id',user.id);
+  await sb.from('game_states').update({territories:[], population:0, controlled_by:null, eliminated:true}).eq('country',p);
+  toast(`👑 ${p} anexado! +${fmt(gainedPop)} habitantes`);
+  await renderMap(); renderDiplo(); updateStats();
 }
 
-// ============ DOAÇÃO (INCLUINDO TERRAS) ============
+// ============ DOAÇÕES (INCLUINDO TERRAS) ============
 function openDonate(id,name){ donateTargetId=id; document.getElementById('donate-target').textContent=name; document.getElementById('modal-donate').classList.add('open'); }
 async function confirmDonate(){
   const amt = parseInt(document.getElementById('donate-amount').value);
@@ -917,15 +978,19 @@ async function confirmDonate(){
 }
 async function donateLand(targetCountry, iso){
   if(!(gameState.territories||[]).includes(iso)){ toast("❌ Você não possui esse território"); return; }
+  const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+  const transferPop = Math.floor(tCo.pop);
   gameState.territories = gameState.territories.filter(t=>t!==iso);
+  gameState.population = Math.max(0, (gameState.population||0) - transferPop);
   const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
   if(tg){
     const nt = [...new Set([...(tg.territories||[]), iso])];
-    await sb.from('game_states').update({territories:nt}).eq('country',targetCountry);
+    const np = (tg.population||0) + transferPop;
+    await sb.from('game_states').update({territories:nt, population:np}).eq('country',targetCountry);
   }
-  await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
+  await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id',user.id);
   toast(`🗺️ Território ${iso} doado para ${targetCountry}!`);
-  await renderMap();
+  await renderMap(); updateStats();
 }
 
 // ============ ALIANÇAS, ORGANIZAÇÕES E ACORDOS ============
@@ -963,7 +1028,6 @@ async function applyAccordEffects(targetCountry, type){
   const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
   if(!tg) return;
   if(type==='paz'){
-    // Remove guerra contra esse país
     gameState.wars_declared = (gameState.wars_declared||[]).filter(c=>c!==targetCountry);
     await sb.from('game_states').update({wars_declared:gameState.wars_declared}).eq('user_id',user.id);
     gameState.truce_with = [...new Set([...(gameState.truce_with||[]), targetCountry])];
@@ -994,15 +1058,13 @@ async function peaceOption(opt){
   const {data:tg} = await sb.from('game_states').select('*').eq('country',target).single();
   if(!tg){ toast("❌ País não encontrado"); return; }
   if(opt==='take'){
+    const gainedPop = Math.floor((tg.population||0) * 0.85);
     const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
     gameState.territories = newT;
-    await sb.from('game_states').update({territories:newT}).eq('user_id',user.id);
-    await sb.from('game_states').update({territories:[]}).eq('country',target);
-    // Se o país perdeu tudo, elimina
-    if((tg.territories||[]).length > 0){
-      await sb.from('game_states').update({eliminated:true}).eq('country',target);
-      toast(`🏴 ${target} foi eliminado!`);
-    } else { toast("🗺️ Territórios anexados!"); }
+    gameState.population = (gameState.population||0) + gainedPop;
+    await sb.from('game_states').update({territories:newT, population:gameState.population}).eq('user_id',user.id);
+    await sb.from('game_states').update({territories:[], population:0, eliminated:true}).eq('country',target);
+    toast(`🏴 ${target} foi eliminado! +${fmt(gainedPop)} habitantes`);
     await renderMap(); updateStats();
   } else if(opt==='return'){
     toast("🕊️ Territórios devolvidos!");
@@ -1039,7 +1101,7 @@ async function showOnline(){
   const list = document.getElementById('online-list');
   list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
   document.getElementById('modal-online').classList.add('open');
-     }// ============ CHAT ============
+  }// ============ CHAT ============
 function startChat(){
   if(chatInterval) clearInterval(chatInterval);
   chatInterval = setInterval(loadChat, 5000);
@@ -1149,7 +1211,7 @@ async function showCurrencyRank(){
   toast(`${cur.symbol} ${cur.name} — Valor: ${valInDollar} USD | Rank econômico: #${rank} de ${total}`);
 }
 
-// ============ MOSTRAR CAMPO DE TERRITÓRIO NO MODAL DOAR ============
+// ============ CAMPO DE TERRITÓRIO NO MODAL DOAR ============
 document.addEventListener('change', (e)=>{
   if(e.target.id === 'donate-type'){
     const land = document.getElementById('donate-land-iso');
@@ -1176,260 +1238,6 @@ setInterval(async ()=>{
 }, 15000);
 
 // ============ AUTO-LOGIN ============
-(async ()=>{
-  const savedNick = localStorage.getItem('geo_nick');
-  if(savedNick){
-    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
-    if(p){
-      profile = p; user = {id: p.user_id};
-      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
-      if(profile.country){ await enterGame(); }
-      else { showScreen('screen-select'); await renderCountries(); }
-    }
-  }
-  checkAdmin();
-// ============ POPULAÇÃO DINÂMICA, CONQUISTA E LIMITE DE EXÉRCITO ============
-
-function getMaxArmy(){
-  return Math.max(100, Math.floor((gameState?.population || 0) / 15));
-}
-
-async function startGameClock(){
-  if(gameTimeInterval) clearInterval(gameTimeInterval);
-  gameTimeInterval = setInterval(async ()=>{
-    if(!gameState || gameState.eliminated) return;
-    const d = gameState.game_date || {day:10,month:12,year:1};
-    d.day++;
-    if(d.day>30){ d.day=1; d.month++; if(d.month>12){ d.month=1; d.year++; } }
-    gameState.game_date = d;
-
-    // Economia / trabalho / político
-    gameState.economy += Math.max(1, Math.floor(gameState.economy*0.002));
-    gameState.labor += Math.max(1, Math.floor(gameState.labor*0.001));
-    gameState.political += 1;
-
-    // População dinâmica
-    const terrCount = Math.max(1, (gameState.territories||[]).length);
-    const tax = gameState.tax_rate ?? 10;
-    const rev = gameState.revolt_risk || 0;
-    let rate = 0.001; // 0,1% base por minuto
-    rate += (terrCount - 1) * 0.0005; // território maior = cresce mais
-    const econPerCapita = (gameState.economy||0) / Math.max(1, (gameState.population||1)/1000000);
-    if(econPerCapita > 1) rate += 0.0005;
-    else if(econPerCapita < 0.1) rate -= 0.001;
-    if(tax > 30) rate -= (tax - 30) * 0.0002;
-    else if(tax <= 15) rate += 0.0003;
-    if(rev > 20) rate -= (rev - 20) * 0.0001;
-    rate = Math.max(-0.02, Math.min(0.02, rate));
-    const deltaPop = Math.floor((gameState.population||0) * rate);
-    gameState.population = Math.max(0, (gameState.population||0) + deltaPop);
-
-    applyDate(); updateStats();
-    await sb.from('game_states').update({
-      game_date:d,
-      economy:gameState.economy,
-      labor:gameState.labor,
-      political:gameState.political,
-      population:gameState.population
-    }).eq('user_id',user.id);
-  }, 60000);
-}
-
-function updateStats(){
-  if(!gameState) return;
-  document.getElementById('st-econ').textContent = fmt(gameState.economy);
-  document.getElementById('st-pop').textContent = fmt(gameState.population);
-  document.getElementById('st-labor').textContent = fmt(gameState.labor);
-  document.getElementById('st-pol').textContent = fmt(gameState.political);
-  document.getElementById('st-army').textContent = fmt(gameState.army);
-  const maxA = getMaxArmy();
-  const el = document.getElementById('st-army');
-  if(el) el.title = `Máx: ${fmt(maxA)} (pop/15)`;
-}
-
-async function recruit(id){
-  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
-  const u = UNITS.find(x=>x.id===id);
-  if(!u) return;
-  const techLvl = gameState.tech_level?.[u.id]||0;
-  if(u.tech > techLvl){ toast("🔒 Tecnologia bloqueada"); return; }
-  if(gameState.economy < u.cost){ toast("❌ Sem economia"); return; }
-  const maxA = getMaxArmy();
-  if((gameState.army||0) + 10 > maxA){
-    toast(`❌ Limite do exército atingido (${fmt(maxA)})`);
-    return;
-  }
-  gameState.economy -= u.cost; gameState.army += 10;
-  await sb.from('game_states').update({economy:gameState.economy,army:gameState.army}).eq('user_id',user.id);
-  toast(`✅ ${u.name} recrutado! (${fmt(gameState.army)}/${fmt(maxA)})`);
-  updateStats(); renderArmy();
-}
-
-async function build(id){
-  const b = BUILDINGS.find(x=>x.id===id);
-  if(!b || gameState.economy < b.cost){ toast("❌ Economia insuficiente"); return; }
-  const maxA = getMaxArmy();
-  gameState.economy -= b.cost;
-  gameState.buildings[id] = (gameState.buildings[id]||0)+1;
-  if(id==='capital'){ gameState.political += 2; }
-  if(id==='factory'){ gameState.labor += 50; }
-  if(id==='barracks'){
-    gameState.defense += 5;
-    if((gameState.army||0) < maxA){
-      gameState.army = Math.min(maxA, (gameState.army||0) + 50);
-    } else {
-      toast("⚠️ Exército já está no limite máximo");
-    }
-  }
-  if(id==='fortress'){ gameState.defense += 10; }
-  if(id==='bank'){ gameState.economy += 100; }
-  await sb.from('game_states').update({economy:gameState.economy,labor:gameState.labor,political:gameState.political,defense:gameState.defense,army:gameState.army,buildings:gameState.buildings}).eq('user_id',user.id);
-  toast(`✅ ${b.name} construído!`); updateStats(); renderBuildContent();
-}
-
-async function createBattalion(){
-  if(gameState.economy < 100){ toast("❌ Precisa de 100 de economia"); return; }
-  if((gameState.army||0) < 50){ toast("❌ Precisa de 50 de exército disponível"); return; }
-  const maxA = getMaxArmy();
-  if((gameState.army||0) > maxA){ toast("❌ Exército acima do limite"); return; }
-  gameState.economy -= 100;
-  gameState.army -= 50;
-  const bats = gameState.battalions||[];
-  bats.push({name:`Batalhão ${bats.length+1}`, soldiers:50, tanks:5});
-  gameState.battalions = bats;
-  await sb.from('game_states').update({economy:gameState.economy, army:gameState.army, battalions:bats}).eq('user_id',user.id);
-  toast("✅ Batalhão criado! (50 soldados movidos para o batalhão)");
-  updateStats(); renderArmy();
-}
-
-async function onMapClick(iso){
-  if(gameState.eliminated){ toast("🏴 Você foi eliminado do jogo"); return; }
-  if(battleInProgress){ toast("⏳ Batalha em andamento..."); return; }
-  if(selectedBattalion === null){ toast("🌍 Território: "+iso); return; }
-  const bat = (gameState.battalions||[])[selectedBattalion];
-  if(!bat){ toast("❌ Batalhão inválido"); return; }
-
-  const {data:allGS} = await sb.from('game_states').select('*');
-  const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
-
-  if(!owner){
-    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
-    const gainedPop = Math.floor(tCo.pop * 0.85);
-    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
-    gameState.population = (gameState.population||0) + gainedPop;
-    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id',user.id);
-    selectedBattalion=null; await renderMap(); updateStats();
-    toast(`🗺️ Território livre anexado! +${fmt(gainedPop)} habitantes`);
-    return;
-  }
-  if(owner.country===profile.country){ toast("🏠 Esse território já é seu"); return; }
-  if(owner.eliminated){ toast("🏴 País já foi eliminado"); return; }
-
-  const ally = isAlly(owner.country);
-  const war = isAtWar(owner.country);
-
-  if(ally && !war){
-    toast("🤝 Aliado — passagem livre sem dano");
-    selectedBattalion = null; renderArmy(); return;
-  }
-
-  if(!war && !ally){
-    battleInProgress = true;
-    bat.soldiers = Math.max(0, bat.soldiers - 15);
-    bat.tanks = Math.max(0, bat.tanks - 2);
-    gameState.battalions[selectedBattalion] = bat;
-    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
-    toast("⚠️ Sem guerra declarada: tropa passou e tomou dano de atrito!");
-    battleInProgress = false;
-    selectedBattalion = null; renderArmy(); return;
-  }
-
-  battleInProgress = true;
-  const power = bat.soldiers*2 + bat.tanks*10;
-  const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
-  const win = power > def;
-  const totalSteps = 10;
-
-  const paths = Array.from(document.querySelectorAll(`path[data-iso="${iso}"]`));
-  if(paths.length === 0){ toast("❌ Território não encontrado no mapa"); battleInProgress=false; return; }
-
-  beep(200, 0.3);
-  for(let step = 0; step <= totalSteps; step++){
-    const progress = step / totalSteps;
-    paths.forEach(p => {
-      if(win){
-        if(progress < 0.5) p.style.fill = mixColor("#ff5252", "#ffb300", progress*2);
-        else p.style.fill = mixColor("#ffb300", "#00c853", (progress-0.5)*2);
-      } else {
-        if(progress < 0.5) p.style.fill = mixColor("#2a4a6a", "#ff5252", progress*2);
-        else p.style.fill = mixColor("#ff5252", "#2a4a6a", (progress-0.5)*2);
-      }
-      p.style.transition = 'fill 0.2s';
-    });
-    await new Promise(r => setTimeout(r, 250));
-  }
-
-  if(win){
-    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
-    const gainedPop = Math.floor(tCo.pop * 0.85);
-    const lostPop = Math.floor(tCo.pop); // perdedor perde o valor cheio do território (ou ganho? vamos usar cheio)
-    owner.territories = (owner.territories||[]).filter(t=>t!==iso);
-    owner.population = Math.max(0, (owner.population||0) - lostPop);
-    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
-    gameState.population = (gameState.population||0) + gainedPop;
-    owner.army = Math.max(0,(owner.army||0)-100);
-    await sb.from('game_states').update({territories:owner.territories, population:owner.population, army:owner.army}).eq('country', owner.country);
-    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id', user.id);
-
-    if((owner.territories||[]).length === 0){
-      await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
-      toast(`🏴 ${owner.country} foi TOTALMENTE DOMINADO e saiu do jogo!`);
-      await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado e saiu do jogo!`});
-    } else {
-      toast(`🏆 VITÓRIA! ${iso} conquistado! +${fmt(gainedPop)} habitantes`);
-    }
-    await renderMap(); updateStats();
-  } else {
-    bat.soldiers = Math.max(0, bat.soldiers-30);
-    bat.tanks = Math.max(0, bat.tanks-3);
-    gameState.battalions[selectedBattalion] = bat;
-    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
-    toast("💥 Derrota! Batalhão recuou.");
-  }
-
-  selectedBattalion = null;
-  battleInProgress = false;
-  await renderMap();
-  renderArmy();
-}
-
-async function peaceOption(opt){
-  closeModal('modal-paz');
-  const target = window._peaceTarget;
-  if(!target){ toast("❌ Nenhum alvo selecionado"); return; }
-  const {data:tg} = await sb.from('game_states').select('*').eq('country',target).single();
-  if(!tg){ toast("❌ País não encontrado"); return; }
-  if(opt==='take'){
-    const gainedPop = Math.floor((tg.population||0) * 0.85);
-    const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
-    gameState.territories = newT;
-    gameState.population = (gameState.population||0) + gainedPop;
-    await sb.from('game_states').update({territories:newT, population:gameState.population}).eq('user_id',user.id);
-    await sb.from('game_states').update({territories:[], population:0, eliminated:true}).eq('country',target);
-    toast(`🏴 ${target} foi eliminado! +${fmt(gainedPop)} habitantes`);
-    await renderMap(); updateStats();
-  } else if(opt==='return'){
-    toast("🕊️ Territórios devolvidos!");
-  } else if(opt==='puppet'){
-    gameState.puppets = [...new Set([...(gameState.puppets||[]), target])];
-    await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
-    await sb.from('game_states').update({controlled_by:gameState.country, puppet_tax:0.6}).eq('country',target);
-    toast(`🎭 ${target} agora é seu Estado Fantoche (60%)!`);
-  }
-}
-
-// Garante que os listeners antigos não fiquem duplicados
-// AUTO-LOGIN
 (async ()=>{
   const savedNick = localStorage.getItem('geo_nick');
   if(savedNick){
