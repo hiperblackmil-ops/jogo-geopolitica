@@ -51,12 +51,15 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .stat .label{color:#8aa4c8;font-size:.85em}
 .stat .value{color:#4facfe;font-weight:700;font-size:1.1em}
 .main-area{flex:1;position:relative;overflow:hidden;background:#0a0e17}
-#map-container{position:absolute;inset:0;overflow:auto;background:radial-gradient(circle at center,#0f1a2e,#0a0e17)}
-#map-svg{width:100%;height:auto;min-height:100%;display:block}
+#map-container{position:absolute;inset:0;overflow:hidden;background:radial-gradient(circle at center,#0f1a2e,#0a0e17);touch-action:none}
+#map-svg{width:100%;height:100%;display:block;cursor:grab}
+#map-svg:active{cursor:grabbing}
 .map-country{fill:#2a4a6a;stroke:#0a0e17;stroke-width:.5;cursor:pointer;transition:fill .2s}
 .map-country:hover{fill:#4facfe}
 .map-country.mine{fill:#00c853}
 .map-country.enemy{fill:#ff5252}
+#zoom-controls{position:absolute;bottom:16px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:30}
+#zoom-controls button{width:42px;height:42px;border-radius:50%;background:#1e2d45;color:#4facfe;border:1px solid #4facfe;font-size:1.3em;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.5)}
 .bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
 .nav-btn{flex:1;padding:10px 4px;background:transparent;border:none;color:#8aa4c8;font-size:.7em;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 .nav-btn.active{color:#4facfe}
@@ -102,10 +105,10 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
   <h1>🌍 GEOPOLÍTICA</h1>
   <p class="tagline">Domine nações. Construa impérios. Conquiste o mundo.</p>
   <div class="feature-list">
-    <div class="feature"><span class="ico">🗺️</span> Mapa-múndi interativo com territórios reais</div>
+    <div class="feature"><span class="ico">🗺️</span> Mapa-múndi interativo com zoom e territórios reais</div>
     <div class="feature"><span class="ico">⚔️</span> Exércitos, batalhões e guerras épicas</div>
     <div class="feature"><span class="ico">🤝</span> Alianças, acordos e diplomacia profunda</div>
-    <div class="feature"><span class="ico">💰</span> Economia realista: recursos, impostos e bancos</div>
+    <div class="feature"><span class="ico">💰</span> Economia realista, moedas próprias e bancos</div>
     <div class="feature"><span class="ico">👑</span> Estados fantoche, títulos e dominação mundial</div>
   </div>
   <button class="btn-primary" onclick="goAuth()">JOGAR</button>
@@ -428,7 +431,11 @@ async function createInitialState(cid){
   if(cur){ const el=document.getElementById('st-currency'); if(el) el.textContent = cur.symbol; }
 }
 
+// ============ MAPA COM ZOOM E ARRASTAR ============
+let mapZoom = 1, mapPanX = 0, mapPanY = 0, mapDragging = false, mapStartX = 0, mapStartY = 0;
+
 async function renderMap(){
+  const container = document.getElementById('map-container');
   const svg = document.getElementById('map-svg');
   try{
     const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
@@ -449,7 +456,7 @@ async function renderMap(){
     const owner = owners[iso] || null;
     let cls='map-country';
     if(owner===profile.country) cls+=' mine';
-    else if(owner && !gameState.allies?.includes(owner)) cls+=' enemy';
+    else if(owner && !(gameState.allies||[]).includes(owner)) cls+=' enemy';
     let path='';
     if(f.geometry.type==='Polygon'){
       f.geometry.coordinates.forEach(poly=>{ path+='M'+poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; });
@@ -458,8 +465,43 @@ async function renderMap(){
     }
     html += `<path class="${cls}" d="${path}" data-iso="${iso}" onclick="onMapClick('${iso}')"/>`;
   });
-  svg.innerHTML = html;
+  svg.innerHTML = `<g id="map-group">${html}</g>`;
+  setupMapControls(svg, container);
 }
+
+function setupMapControls(svg, container){
+  const g = document.getElementById('map-group');
+  if(!g) return;
+  const applyTransform = ()=>{ g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); };
+  applyTransform();
+
+  svg.onmousedown = (e)=>{ mapDragging=true; mapStartX=e.clientX-mapPanX; mapStartY=e.clientY-mapPanY; };
+  svg.onmousemove = (e)=>{ if(!mapDragging) return; mapPanX=e.clientX-mapStartX; mapPanY=e.clientY-mapStartY; applyTransform(); };
+  svg.onmouseup = ()=>{ mapDragging=false; };
+  svg.onmouseleave = ()=>{ mapDragging=false; };
+
+  svg.ontouchstart = (e)=>{ if(e.touches.length===1){ mapDragging=true; mapStartX=e.touches[0].clientX-mapPanX; mapStartY=e.touches[0].clientY-mapPanY; } };
+  svg.ontouchmove = (e)=>{ if(!mapDragging || e.touches.length!==1) return; e.preventDefault(); mapPanX=e.touches[0].clientX-mapStartX; mapPanY=e.touches[0].clientY-mapStartY; applyTransform(); };
+  svg.ontouchend = ()=>{ mapDragging=false; };
+
+  svg.onwheel = (e)=>{ e.preventDefault(); mapZoom *= e.deltaY<0?1.1:0.9; mapZoom=Math.max(0.5,Math.min(5,mapZoom)); applyTransform(); };
+
+  if(!document.getElementById('zoom-controls')){
+    const controls = document.createElement('div');
+    controls.id = 'zoom-controls';
+    controls.innerHTML = `
+      <button onclick="mapZoomIn()">+</button>
+      <button onclick="mapZoomOut()">−</button>
+      <button onclick="mapReset()" style="font-size:.8em">⟲</button>
+    `;
+    document.querySelector('.main-area').appendChild(controls);
+  }
+}
+function mapZoomIn(){ mapZoom=Math.min(5,mapZoom*1.2); applyMapTransform(); }
+function mapZoomOut(){ mapZoom=Math.max(0.5,mapZoom/1.2); applyMapTransform(); }
+function mapReset(){ mapZoom=1; mapPanX=0; mapPanY=0; applyMapTransform(); }
+function applyMapTransform(){ const g=document.getElementById('map-group'); if(g) g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); }
+
 async function onMapClick(iso){
   if(selectedBattalion===null){ toast("🌍 Território: "+iso); return; }
   const bat = (gameState.battalions||[])[selectedBattalion];
@@ -508,7 +550,6 @@ function applyDate(){
   const d = gameState?.game_date || {day:10,month:12,year:1};
   document.getElementById('st-date').textContent = `${String(d.day).padStart(2,'0')}/${String(d.month).padStart(2,'0')}/${String(d.year).padStart(2,'0')}`;
 }
-
 function startGameClock(){
   if(gameTimeInterval) clearInterval(gameTimeInterval);
   gameTimeInterval = setInterval(async ()=>{
@@ -523,7 +564,6 @@ function startGameClock(){
     await sb.from('game_states').update({game_date:d,economy:gameState.economy,labor:gameState.labor,political:gameState.political}).eq('user_id',user.id);
   }, 60000);
 }
-
 function startTurnTimer(){
   turnEnds = Date.now() + 10*60*1000;
   if(turnTimerInterval) clearInterval(turnTimerInterval);
@@ -860,7 +900,6 @@ async function equipTitle(id){
   await sb.from('game_states').update({title:id}).eq('user_id',user.id);
   toast("🏆 Título equipado!");
 }
-
 function startOnlineHeartbeat(){
   if(onlineInterval) clearInterval(onlineInterval);
   onlineInterval = setInterval(async ()=>{
@@ -874,7 +913,6 @@ async function showOnline(){
   list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
   document.getElementById('modal-online').classList.add('open');
 }
-
 async function openAdminPanel(){
   const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
   const {data:allP} = await sb.from('players').select('*');
@@ -890,7 +928,6 @@ function showModal(id, html){
   document.getElementById(id+'-box').innerHTML = html+'<button class="btn-ghost" style="margin-top:10px" onclick="document.getElementById(\''+id+'\').classList.remove(\'open\')">Fechar</button>';
   m.classList.add('open');
 }
-
 async function processPuppets(){
   if(!gameState.puppets || gameState.puppets.length===0) return;
   const {data:allGS} = await sb.from('game_states').select('*');
