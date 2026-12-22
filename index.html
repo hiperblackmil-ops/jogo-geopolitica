@@ -23,8 +23,8 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0e17;color:#e8eef
 .auth-box{width:100%;max-width:380px;background:#121a2a;border:1px solid #1e2d45;border-radius:16px;padding:28px}
 .auth-box h2{margin-bottom:6px;color:#4facfe}
 .auth-box p{color:#8aa4c8;font-size:.85em;margin-bottom:20px}
-input{width:100%;padding:14px;margin-bottom:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;font-size:1em}
-input:focus{outline:none;border-color:#4facfe}
+input,select{width:100%;padding:14px;margin-bottom:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;font-size:1em}
+input:focus,select:focus{outline:none;border-color:#4facfe}
 .btn-full{width:100%;padding:14px;background:linear-gradient(135deg,#4facfe,#00f2fe);color:#0a0e17;border:none;border-radius:10px;font-size:1em;font-weight:700;cursor:pointer;margin-bottom:10px}
 .btn-green{width:100%;padding:16px;background:linear-gradient(135deg,#00c853,#00e676);color:#0a0e17;border:none;border-radius:12px;font-size:1.1em;font-weight:800;cursor:pointer;margin-bottom:10px;box-shadow:0 6px 24px rgba(0,200,83,.4)}
 .btn-ghost{width:100%;padding:12px;background:transparent;color:#4facfe;border:1px solid #2a4a6a;border-radius:10px;font-size:.9em;cursor:pointer}
@@ -57,6 +57,8 @@ input:focus{outline:none;border-color:#4facfe}
 .map-country:hover{fill:#4facfe}
 .map-country.mine{fill:#00c853}
 .map-country.enemy{fill:#ff5252}
+.map-country.conquered{fill:#ffb300;animation:blink .5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.6}}
 .bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
 .nav-btn{flex:1;padding:10px 4px;background:transparent;border:none;color:#8aa4c8;font-size:.7em;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 .nav-btn.active{color:#4facfe}
@@ -87,15 +89,17 @@ input:focus{outline:none;border-color:#4facfe}
 @keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-3px,2px)}75%{transform:translate(3px,-2px)}}
 .turn-bar{background:#1a2a4a;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.75em;border-bottom:1px solid #4facfe}
 .turn-timer{color:#ffb74d;font-weight:700}
-.tab-row{display:flex;gap:6px;margin-bottom:12px}
-.tab{flex:1;padding:8px;background:#121a2a;border:1px solid #1e2d45;border-radius:8px;color:#8aa4c8;font-size:.78em;cursor:pointer;text-align:center}
+.tab-row{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
+.tab{flex:1;min-width:70px;padding:8px;background:#121a2a;border:1px solid #1e2d45;border-radius:8px;color:#8aa4c8;font-size:.78em;cursor:pointer;text-align:center}
 .tab.active{background:#1e3a5f;color:#4facfe;border-color:#4facfe}
+.online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#00c853;margin-right:5px;box-shadow:0 0 6px #00c853}
+.offline-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:5px}
+.revolt-warn{background:rgba(255,82,82,.15);border:1px solid #ff5252;border-radius:10px;padding:10px;margin-bottom:12px;font-size:.8em;color:#ff8a80}
 </style>
 </head>
 <body>
 <div id="app">
 
-<!-- HOME -->
 <div id="screen-home" class="screen active">
   <h1>🌍 GEOPOLÍTICA</h1>
   <p class="tagline">Domine nações. Construa impérios. Conquiste o mundo.</p>
@@ -109,7 +113,6 @@ input:focus{outline:none;border-color:#4facfe}
   <button class="btn-primary" onclick="goAuth()">JOGAR</button>
 </div>
 
-<!-- LOGIN POR NICK + EMAIL -->
 <div id="screen-auth" class="screen">
   <div class="auth-box">
     <h2>Entrar no Jogo</h2>
@@ -121,7 +124,6 @@ input:focus{outline:none;border-color:#4facfe}
   </div>
 </div>
 
-<!-- PEDIDO ENVIADO -->
 <div id="screen-wait" class="screen">
   <div class="wait-box">
     <div class="icon">📨</div>
@@ -131,14 +133,12 @@ input:focus{outline:none;border-color:#4facfe}
   </div>
 </div>
 
-<!-- SELEÇÃO DE PAÍS -->
 <div id="screen-select" class="screen">
   <h2>Escolha seu país</h2>
   <p class="sub">⚠️ Você só pode escolher UMA vez. Países em cinza já foram tomados.</p>
   <div class="country-grid" id="country-grid"></div>
 </div>
 
-<!-- JOGO -->
 <div id="game-ui">
   <div class="turn-bar">
     <span id="turn-info">Turno 1</span>
@@ -158,12 +158,13 @@ input:focus{outline:none;border-color:#4facfe}
 
     <div id="panel-build" class="panel">
       <div class="panel-header"><h3>🏗️ Construções</h3><button class="close-btn" onclick="closePanel('panel-build')">✕</button></div>
-      <div id="build-list"></div>
+      <div class="tab-row"><div class="tab active" onclick="buildTab('build',this)">Construir</div><div class="tab" onclick="buildTab('tax',this)">Impostos</div><div class="tab" onclick="buildTab('mine',this)">Minérios</div></div>
+      <div id="build-content"></div>
     </div>
 
     <div id="panel-army" class="panel">
       <div class="panel-header"><h3>⚔️ Exército</h3><button class="close-btn" onclick="closePanel('panel-army')">✕</button></div>
-      <div class="tab-row"><div class="tab active" onclick="armyTab('units',this)">Batalhões</div><div class="tab" onclick="armyTab('tech',this)">Tecnologia</div><div class="tab" onclick="armyTab('war',this)">Guerra</div></div>
+      <div class="tab-row"><div class="tab active" onclick="armyTab('units',this)">Unidades</div><div class="tab" onclick="armyTab('battalions',this)">Batalhões</div><div class="tab" onclick="armyTab('tech',this)">Tecnologia</div><div class="tab" onclick="armyTab('war',this)">Guerra</div></div>
       <div id="army-content"></div>
     </div>
 
@@ -176,6 +177,7 @@ input:focus{outline:none;border-color:#4facfe}
     <div id="panel-config" class="panel">
       <div class="panel-header"><h3>⚙️ Configurações</h3><button class="close-btn" onclick="closePanel('panel-config')">✕</button></div>
       <div class="build-item"><div class="info"><div class="title">🔊 Volume</div><div class="desc">Ajuste o volume</div></div><input type="range" min="0" max="100" value="50" style="width:100px" onchange="saveVolume(this.value)"></div>
+      <div class="build-item"><div class="info"><div class="title">👥 Jogadores online</div><div class="desc">Quem está jogando agora</div></div><button class="action-btn" onclick="showOnline()">Ver lista</button></div>
       <div class="build-item"><div class="info"><div class="title">🚪 Sair</div><div class="desc">Fazer logout</div></div><button class="action-btn danger" onclick="logout()">Sair</button></div>
     </div>
 
@@ -193,16 +195,17 @@ input:focus{outline:none;border-color:#4facfe}
   </div>
 </div>
 
-<!-- MODAIS -->
 <div class="modal" id="modal-paz"><div class="modal-box"><h3>🕊️ Pedido de Paz</h3><p style="color:#8aa4c8;font-size:.85em;margin-bottom:14px">Escolha o que fazer:</p><button class="btn-full" onclick="peaceOption('take')">Tomar todo o território</button><button class="btn-full" onclick="peaceOption('return')">Devolver território</button><button class="btn-full" style="background:linear-gradient(135deg,#ff5252,#ff1744);color:#fff" onclick="peaceOption('puppet')">Tornar Estado Fantoche</button><button class="btn-ghost" onclick="closeModal('modal-paz')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade" style="margin-bottom:8px"><select id="donate-type" style="width:100%;padding:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;margin-bottom:12px"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras</option></select><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
+<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras</option></select><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-ally"><div class="modal-box"><h3>🤝 Criar Aliança</h3><input id="ally-name" placeholder="Nome" style="margin-bottom:8px"><input id="ally-sigla" placeholder="Sigla" style="margin-bottom:8px"><input id="ally-desc" placeholder="Descrição" style="margin-bottom:8px"><select id="ally-type" style="width:100%;padding:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;margin-bottom:12px"><option value="militar">Militar</option><option value="economica">Econômica</option><option value="comercial">Comercial</option><option value="geral">Geral</option></select><button class="btn-full" onclick="confirmAlly()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-ally')">Cancelar</button></div></div>
+<div class="modal" id="modal-ally"><div class="modal-box"><h3>🤝 Criar Aliança</h3><input id="ally-name" placeholder="Nome"><input id="ally-sigla" placeholder="Sigla"><input id="ally-desc" placeholder="Descrição"><select id="ally-type"><option value="militar">Militar</option><option value="economica">Econômica</option><option value="comercial">Comercial</option><option value="geral">Geral</option></select><button class="btn-full" onclick="confirmAlly()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-ally')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-org"><div class="modal-box"><h3>🏛️ Criar Organização</h3><input id="org-name" placeholder="Nome" style="margin-bottom:8px"><input id="org-sigla" placeholder="Sigla" style="margin-bottom:8px"><input id="org-desc" placeholder="Descrição" style="margin-bottom:8px"><select id="org-type" style="width:100%;padding:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;margin-bottom:12px"><option value="economica">Econômica</option><option value="militar">Militar</option><option value="politica">Política</option><option value="humanitaria">Humanitária</option></select><button class="btn-full" onclick="confirmOrg()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-org')">Cancelar</button></div></div>
+<div class="modal" id="modal-org"><div class="modal-box"><h3>🏛️ Criar Organização</h3><input id="org-name" placeholder="Nome"><input id="org-sigla" placeholder="Sigla"><input id="org-desc" placeholder="Descrição"><select id="org-type"><option value="economica">Econômica</option><option value="militar">Militar</option><option value="politica">Política</option><option value="humanitaria">Humanitária</option></select><button class="btn-full" onclick="confirmOrg()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-org')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-accord"><div class="modal-box"><h3>📜 Acordo com <span id="accord-target"></span></h3><select id="accord-type" style="width:100%;padding:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;margin-bottom:12px"><option value="comercial">Comercial</option><option value="militar">Militar</option><option value="paz">Paz</option><option value="defesa">Defesa Mútua</option></select><button class="btn-full" onclick="confirmAccord()">Propor</button><button class="btn-ghost" onclick="closeModal('modal-accord')">Cancelar</button></div></div>
+<div class="modal" id="modal-accord"><div class="modal-box"><h3>📜 Acordo com <span id="accord-target"></span></h3><select id="accord-type"><option value="comercial">Comercial</option><option value="militar">Militar</option><option value="paz">Paz</option><option value="defesa">Defesa Mútua</option></select><button class="btn-full" onclick="confirmAccord()">Propor</button><button class="btn-ghost" onclick="closeModal('modal-accord')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-online"><div class="modal-box"><h3>👥 Jogadores</h3><div id="online-list"></div><button class="btn-ghost" onclick="closeModal('modal-online')">Fechar</button></div></div>
 
 <div class="toast" id="toast"></div>
 <div class="battle-anim" id="battle-anim"><div class="battle-text">⚔️ BATALHA!</div></div>
@@ -237,7 +240,6 @@ const COUNTRIES = [
 const BUILDINGS = [
   {id:"capital",name:"🏛️ Capital",desc:"Aumenta poder político e economia",cost:500},
   {id:"factory",name:"🏭 Fábrica",desc:"Gera economia e mão de obra",cost:300},
-  {id:"mine",name:"⛏️ Mina",desc:"Extrai minérios do território",cost:250},
   {id:"barracks",name:"🏰 Quartel",desc:"Aumenta defesa e treina tropas",cost:350},
   {id:"bank",name:"🏦 Banco",desc:"Cria banco nacional e rende juros",cost:600},
   {id:"port",name:"⚓ Porto",desc:"Aumenta comércio e recursos",cost:400},
@@ -276,9 +278,9 @@ let turnTimerInterval = null;
 let gameTimeInterval = null;
 let mapData = null;
 let pendingInfo = null;
-
 let audioCtx = null;
 let volume = 0.5;
+let onlineInterval = null;
 
 function beep(freq, dur=0.1) {
   try {
@@ -301,7 +303,6 @@ function openPanel(id, btn){ document.querySelectorAll('.panel').forEach(p=>p.cl
 function closePanel(id){ document.getElementById(id).classList.remove('open'); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active')); }
 function fmt(n){ if(n>=1e9) return (n/1e9).toFixed(1)+"B"; if(n>=1e6) return (n/1e6).toFixed(1)+"M"; if(n>=1e3) return (n/1e3).toFixed(1)+"K"; return Math.floor(n).toString(); }
 
-// ============ VALIDAÇÃO DE EMAIL ============
 const BLOCKED_DOMAINS = ["tempmail.com","10minutemail.com","guerrillamail.com","mailinator.com","yopmail.com","trashmail.com","sharklasers.com"];
 async function validEmail(email){
   const re = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -312,11 +313,10 @@ async function validEmail(email){
     const r = await fetch("https://dns.google/resolve?name="+dom+"&type=MX");
     const j = await r.json();
     if(!j.Answer || j.Answer.length===0) return {ok:false,msg:"Domínio do email não existe"};
-  } catch(e){ /* se API falhar, aceita */ }
+  } catch(e){}
   return {ok:true};
 }
 
-// ============ LOGIN POR NICK + EMAIL ============
 async function checkCredentials(){
   const nick = document.getElementById('auth-nick').value.trim();
   const email = document.getElementById('auth-email').value.trim().toLowerCase();
@@ -327,21 +327,18 @@ async function checkCredentials(){
   if(!/^[A-Za-z0-9_ ]+$/.test(nick)){ msg.textContent = "Nick só pode ter letras, números, espaço e _"; return; }
   const ev = await validEmail(email);
   if(!ev.ok){ msg.textContent = ev.msg; return; }
-  // Verifica se nick já existe
   const {data:players} = await sb.from('players').select('nick');
   if((players||[]).some(p=>p.nick && p.nick.toLowerCase() === nick.toLowerCase())){
     msg.textContent = "❌ Esse nick já está em uso";
     return;
   }
-  // Verifica se nick está pendente
   const {data:pends} = await sb.from('pending_requests').select('*');
   const existing = (pends||[]).find(p=>p.nick.toLowerCase() === nick.toLowerCase());
   if(existing){
     if(existing.status === 'pending'){ msg.textContent = "⏳ Esse nick já tem um pedido pendente"; return; }
     if(existing.status === 'approved'){ msg.className = "auth-msg auth-ok"; msg.textContent = "✅ Aprovado! Entrando..."; await enterApproved(existing); return; }
-    if(existing.status === 'denied'){ msg.textContent = "❌ Seu pedido foi negado pelo administrador"; return; }
+    if(existing.status === 'denied'){ msg.textContent = "❌ Seu pedido foi negado"; return; }
   }
-  // Cria pedido pendente
   const {data:newReq,error} = await sb.from('pending_requests').insert({nick, email, status:'pending'}).select().single();
   if(error){ msg.textContent = "Erro: " + error.message; return; }
   pendingInfo = newReq;
@@ -353,18 +350,12 @@ async function checkCredentials(){
 async function checkApproval(){
   if(!pendingInfo) return;
   const {data} = await sb.from('pending_requests').select('*').eq('id', pendingInfo.id).single();
-  if(data && data.status === 'approved'){
-    await enterApproved(data);
-  } else if(data && data.status === 'denied'){
-    toast("❌ Pedido negado pelo administrador");
-    showScreen('screen-auth');
-  } else {
-    toast("⏳ Ainda aguardando aprovação...");
-  }
+  if(data && data.status === 'approved'){ await enterApproved(data); }
+  else if(data && data.status === 'denied'){ toast("❌ Pedido negado"); showScreen('screen-auth'); }
+  else { toast("⏳ Ainda aguardando..."); }
 }
 
 async function enterApproved(req){
-  // Cria/obtém player
   const {data:existing} = await sb.from('players').select('*').eq('nick', req.nick).single();
   if(!existing){
     const {data:newP,error} = await sb.from('players').insert({user_id: crypto.randomUUID(), nick:req.nick, email:req.email, country:null, online:true}).select().single();
@@ -380,11 +371,11 @@ async function enterApproved(req){
 async function logout(){
   localStorage.removeItem('geo_nick');
   if(profile){ await sb.from('players').update({online:false}).eq('user_id', profile.user_id); }
+  if(onlineInterval) clearInterval(onlineInterval);
   user = null; profile = null; pendingInfo = null;
   showScreen('screen-home');
 }
 
-// ============ SELEÇÃO DE PAÍS ============
 async function renderCountries(){
   const {data:players} = await sb.from('players').select('*');
   allPlayers = players || [];
@@ -419,14 +410,15 @@ async function createInitialState(cid){
     labor: Math.floor(c.pop*0.3), political: 100, army: 100,
     tech_level: {soldier:0,tank:0,artillery:0,aa:0,heli:0,ship:0,jet:0,missile:0},
     buildings: {}, resources: {iron:0,gold:0,oil:0,coal:0,rare:0},
-    minerals_found: {}, tax_rate: 10, defense: 10, bank_money: 0,
+    minerals_found: {}, minerals_discovered: {},
+    tax_rate: 10, revolt_risk: 0, defense: 10, bank_money: 0,
     territories: [cid], puppets: [], allies: [], orgs: [], title: null,
+    battalions: [], controlled_by: null, puppet_tax: 0.6,
     game_date: {day:10,month:12,year:1}, turn_ready: false
   };
   await sb.from('game_states').upsert(initial,{onConflict:'user_id'});
 }
 
-// ============ ENTRAR NO JOGO ============
 async function enterGame(){
   document.getElementById('screen-home').classList.remove('active');
   document.getElementById('screen-auth').classList.remove('active');
@@ -439,10 +431,9 @@ async function enterGame(){
   myCountry = COUNTRIES.find(c=>c.id===profile.country) || COUNTRIES[0];
   await sb.from('players').update({online:true}).eq('user_id',user.id);
   await renderMap();
-  updateStats(); renderBuildings(); startTurnTimer(); startGameClock(); applyDate(); renderTitles();
-}
-
-async function renderMap(){
+  updateStats(); renderBuildContent(); startTurnTimer(); startGameClock(); applyDate(); renderTitles();
+  startOnlineHeartbeat();
+}async function renderMap(){
   const svg = document.getElementById('map-svg');
   try {
     const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
@@ -491,6 +482,7 @@ function applyDate(){
   const d = gameState?.game_date || {day:10,month:12,year:1};
   document.getElementById('st-date').textContent = `${String(d.day).padStart(2,'0')}/${String(d.month).padStart(2,'0')}/${String(d.year).padStart(2,'0')}`;
 }
+
 function startGameClock(){
   if(gameTimeInterval) clearInterval(gameTimeInterval);
   gameTimeInterval = setInterval(async ()=>{
@@ -530,17 +522,46 @@ async function confirmTurn(){
   }
 }
 
-function renderBuildings(){
-  const list = document.getElementById('build-list');
-  if(!list) return;
-  list.innerHTML = BUILDINGS.map(b=>{
-    const owned = gameState.buildings?.[b.id] || 0;
-    const can = gameState.economy >= b.cost;
-    return `<div class="build-item">
-      <div class="info"><div class="title">${b.name} ${owned>0?`(x${owned})`:''}</div><div class="desc">${b.desc} — Custo: 💰${b.cost}</div></div>
-      <button class="action-btn" ${can?'':'disabled'} onclick="build('${b.id}')">Construir</button>
-    </div>`;
-  }).join('');
+// ============ CONSTRUÇÕES / IMPOSTOS / MINÉRIOS ============
+let currentBuildTab = 'build';
+function buildTab(t, el){
+  currentBuildTab = t;
+  document.querySelectorAll('#panel-build .tab').forEach(x=>x.classList.remove('active'));
+  if(el) el.classList.add('active');
+  renderBuildContent();
+}
+function renderBuildContent(){
+  const c = document.getElementById('build-content');
+  if(!c) return;
+  if(currentBuildTab === 'build'){
+    c.innerHTML = BUILDINGS.map(b=>{
+      const owned = gameState.buildings?.[b.id] || 0;
+      const can = gameState.economy >= b.cost;
+      return `<div class="build-item">
+        <div class="info"><div class="title">${b.name} ${owned>0?`(x${owned})`:''}</div><div class="desc">${b.desc} — Custo: 💰${b.cost}</div></div>
+        <button class="action-btn" ${can?'':'disabled'} onclick="build('${b.id}')">Construir</button>
+      </div>`;
+    }).join('');
+  } else if(currentBuildTab === 'tax'){
+    const tax = gameState.tax_rate || 10;
+    const rev = gameState.revolt_risk || 0;
+    c.innerHTML = `${rev > 50 ? '<div class="revolt-warn">⚠️ RISCO DE REVOLTA ALTO! Diminua os impostos!</div>' : ''}
+      <div class="build-item"><div class="info"><div class="title">📊 Imposto atual: ${tax}%</div><div class="desc">Impostos altos geram manifestações e revoltas</div></div></div>
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <button class="action-btn" onclick="setTax(${Math.max(0,tax-5)})">-5%</button>
+        <button class="action-btn" onclick="setTax(${Math.min(60,tax+5)})">+5%</button>
+      </div>
+      <div class="build-item"><div class="info"><div class="title">💰 Arrecadar impostos</div><div class="desc">Ganha dinheiro conforme imposto e população</div></div><button class="action-btn green" onclick="collectTax()">Arrecadar</button></div>
+      <div class="build-item"><div class="info"><div class="title">📉 Risco de revolta: ${rev}%</div><div class="desc">Aumenta com impostos altos</div></div></div>`;
+  } else {
+    const discovered = gameState.minerals_discovered || {};
+    const all = myCountry.resources || [];
+    c.innerHTML = `<div class="build-item"><div class="info"><div class="title">🔍 Prospecção</div><div class="desc">Descubra um minério escondido no seu território</div></div><button class="action-btn" onclick="prospectMineral()">Prospectar</button></div>` +
+      all.map(r=>{
+        const d = discovered[r];
+        return `<div class="build-item"><div class="info"><div class="title">${d ? '✅ ' + r : '❓ Desconhecido'}</div><div class="desc">${d ? 'Descoberto!' : 'Ainda não descoberto'}</div></div></div>`;
+      }).join('');
+  }
 }
 async function build(id){
   const b = BUILDINGS.find(x=>x.id===id);
@@ -554,9 +575,45 @@ async function build(id){
   if(id==='bank'){ gameState.economy += 100; }
   await sb.from('game_states').update({economy:gameState.economy,labor:gameState.labor,political:gameState.political,defense:gameState.defense,army:gameState.army,buildings:gameState.buildings}).eq('user_id',user.id);
   toast(`✅ ${b.name} construído!`);
-  updateStats(); renderBuildings();
+  updateStats(); renderBuildContent();
+}
+async function setTax(v){
+  gameState.tax_rate = v;
+  if(v > 30){ gameState.revolt_risk = (gameState.revolt_risk||0) + (v-30); }
+  await sb.from('game_states').update({tax_rate:v, revolt_risk:gameState.revolt_risk}).eq('user_id',user.id);
+  toast(`📊 Imposto ajustado para ${v}%`);
+  renderBuildContent();
+}
+async function collectTax(){
+  const tax = gameState.tax_rate || 10;
+  const gain = Math.floor((gameState.population/1000000) * tax * 1.5);
+  gameState.economy += gain;
+  if((gameState.revolt_risk||0) > 70 && Math.random() < 0.5){
+    gameState.population -= Math.floor(gameState.population*0.01);
+    gameState.economy -= Math.floor(gain*0.5);
+    toast("🔥 REVOLTA! População e economia caíram!");
+  } else {
+    toast(`💰 +${gain} de impostos`);
+  }
+  await sb.from('game_states').update({economy:gameState.economy,population:gameState.population,revolt_risk:gameState.revolt_risk}).eq('user_id',user.id);
+  updateStats(); renderBuildContent();
+}
+async function prospectMineral(){
+  const all = myCountry.resources || [];
+  const disc = gameState.minerals_discovered || {};
+  const missing = all.filter(r=>!disc[r]);
+  if(missing.length === 0){ toast("✅ Todos os minérios já foram descobertos!"); return; }
+  if(gameState.economy < 200){ toast("❌ Precisa de 200 de economia para prospectar"); return; }
+  gameState.economy -= 200;
+  const found = missing[Math.floor(Math.random()*missing.length)];
+  disc[found] = true;
+  gameState.minerals_discovered = disc;
+  await sb.from('game_states').update({economy:gameState.economy, minerals_discovered:disc}).eq('user_id',user.id);
+  toast(`⛏️ Minério descoberto: ${found}!`);
+  updateStats(); renderBuildContent();
 }
 
+// ============ EXÉRCITO ============
 let currentArmyTab = 'units';
 function armyTab(t, el){
   currentArmyTab = t;
@@ -577,6 +634,10 @@ function renderArmy(){
         <button class="action-btn" ${can?'':'disabled'} onclick="recruit('${u.id}')">Recrutar</button>
       </div>`;
     }).join('');
+  } else if(currentArmyTab === 'battalions'){
+    const bats = gameState.battalions || [];
+    c.innerHTML = bats.map((b,i)=>`<div class="unit-item"><div class="info"><div class="title">${b.name}</div><div class="desc">Soldados: ${b.soldiers} | Tanques: ${b.tanks}</div></div><button class="action-btn" onclick="moveBattalion(${i})">Avançar</button></div>`).join('') +
+      `<button class="btn-full" style="margin-top:12px" onclick="createBattalion()">➕ Criar Batalhão</button>`;
   } else if(currentArmyTab === 'tech'){
     c.innerHTML = UNITS.map(u=>{
       const lvl = gameState.tech_level?.[u.id] || 0;
@@ -619,6 +680,22 @@ async function upgradeTech(id){
   toast(`🚀 ${u.name} nível ${lvl+1}!`);
   updateStats(); renderArmy();
 }
+async function createBattalion(){
+  if(gameState.economy < 100){ toast("❌ Precisa de 100 de economia"); return; }
+  gameState.economy -= 100;
+  const bats = gameState.battalions || [];
+  bats.push({name:`Batalhão ${bats.length+1}`, soldiers: 50, tanks: 5});
+  gameState.battalions = bats;
+  await sb.from('game_states').update({economy:gameState.economy, battalions:bats}).eq('user_id',user.id);
+  toast("✅ Batalhão criado!");
+  updateStats(); renderArmy();
+}
+async function moveBattalion(i){
+  const anim = document.getElementById('battle-anim');
+  anim.classList.add('active');
+  beep(200,0.3);
+  setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Batalhão avançou!"); }, 2000);
+}
 async function declareWar(){
   if(gameState.political < 50){ toast("❌ Poder político insuficiente"); return; }
   gameState.political -= 50;
@@ -640,6 +717,7 @@ function advanceTroops(){
   setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
 }
 
+// ============ DIPLOMACIA ============
 let currentDiploTab = 'countries';
 function diploTab(t, el){
   currentDiploTab = t;
@@ -733,6 +811,7 @@ async function confirmAccord(){
   toast(`📜 Acordo ${type} proposto!`);
 }
 
+// ============ TÍTULOS ============
 function renderTitles(){
   const list = document.getElementById('titles-list');
   if(!list) return;
@@ -742,6 +821,21 @@ async function equipTitle(id){
   gameState.title = id;
   await sb.from('game_states').update({title:id}).eq('user_id',user.id);
   toast("🏆 Título equipado!");
+}
+
+// ============ ONLINE/OFFLINE ============
+function startOnlineHeartbeat(){
+  if(onlineInterval) clearInterval(onlineInterval);
+  onlineInterval = setInterval(async ()=>{
+    if(!profile) return;
+    await sb.from('players').update({online:true}).eq('user_id', profile.user_id);
+  }, 30000);
+}
+async function showOnline(){
+  const {data:ps} = await sb.from('players').select('*');
+  const list = document.getElementById('online-list');
+  list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick || 'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
+  document.getElementById('modal-online').classList.add('open');
 }
 
 // ============ AUTO-LOGIN ============
