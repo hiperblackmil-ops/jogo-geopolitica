@@ -933,6 +933,91 @@ async function checkAdmin(){
     }
   }
   checkAdmin();
+// ============ MOVIMENTO DE TROPAS NO MAPA ============
+let selectedBattalion = null;
+
+// Selecionar batalhão ao clicar na aba Batalhões
+function selectBattalion(i){
+  selectedBattalion = i;
+  toast(`✅ Batalhão ${i+1} selecionado! Toque num território do mapa para atacar.`);
+}
+
+// Reescreve a renderização da aba Batalhões pra deixar clicável
+const _oldRenderArmy = renderArmy;
+renderArmy = function(){
+  const c = document.getElementById('army-content');
+  if(!c) return;
+  if(currentArmyTab === 'battalions'){
+    const bats = gameState.battalions || [];
+    c.innerHTML = bats.map((b,i)=>`
+      <div class="unit-item" style="border:${selectedBattalion===i?'2px solid #00c853':''}">
+        <div class="info"><div class="title">${b.name}</div><div class="desc">Soldados: ${b.soldiers} | Tanques: ${b.tanks}</div></div>
+        <button class="action-btn ${selectedBattalion===i?'green':''}" onclick="selectBattalion(${i})">${selectedBattalion===i?'✓ Selecionado':'Selecionar'}</button>
+      </div>
+    `).join('') + `<button class="btn-full" style="margin-top:12px" onclick="createBattalion()">➕ Criar Batalhão</button>`;
+  } else {
+    _oldRenderArmy();
+  }
+};
+
+// Clique no território do mapa: se tem batalhão selecionado, ataca
+const _oldOnMapClick = onMapClick;
+onMapClick = async function(iso){
+  if(selectedBattalion === null){
+    _oldOnMapClick(iso);
+    return;
+  }
+  const bat = (gameState.battalions||[])[selectedBattalion];
+  if(!bat){ toast("❌ Batalhão inválido"); return; }
+  // Descobre de quem é o território
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
+  if(!owner){ toast("🌍 Território livre — anexado!"); 
+    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
+    selectedBattalion = null; await renderMap(); return;
+  }
+  if(owner.country === profile.country){ toast("🏠 Esse território já é seu"); return; }
+  // Ataca o dono
+  const power = bat.soldiers*2 + bat.tanks*10;
+  const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
+  const anim = document.getElementById('battle-anim');
+  anim.classList.add('active'); beep(200,0.3);
+  await new Promise(r=>setTimeout(r, 2000));
+  anim.classList.remove('active');
+  if(power > def){
+    // Vitória: rouba o território do dono e anexa ao meu
+    owner.territories = (owner.territories||[]).filter(t=>t!==iso);
+    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    owner.army = Math.max(0,(owner.army||0)-100);
+    await sb.from('game_states').update({territories:owner.territories, army:owner.army}).eq('country', owner.country);
+    await sb.from('game_states').update({territories:gameState.territories}).eq('user_id', user.id);
+    toast(`🏆 VITÓRIA! ${iso} conquistado!`);
+    await renderMap();
+  } else {
+    bat.soldiers = Math.max(0, bat.soldiers - 30);
+    bat.tanks = Math.max(0, bat.tanks - 3);
+    gameState.battalions[selectedBattalion] = bat;
+    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
+    toast("💥 Derrota! Batalhão recuou.");
+  }
+  selectedBattalion = null;
+  renderArmy();
+};
+
+// AUTO-LOGIN (mantém o final do arquivo)
+(async ()=>{
+  const savedNick = localStorage.getItem('geo_nick');
+  if(savedNick){
+    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
+    if(p){
+      profile = p; user = {id: p.user_id};
+      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
+    }
+  }
+  checkAdmin();
 })();
 </script>
 </body>
