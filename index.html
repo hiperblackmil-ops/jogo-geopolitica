@@ -1353,7 +1353,379 @@ async function renderMap(){
   });
   svg.innerHTML = `<g id="map-group">${html}</g>`;
   setupMapControls(svg);
+    }// ============ BASES MILITARES, INVESTIMENTOS E DÍVIDA ============
+
+// 1. Configurações das bases
+const BASE_TYPES = {
+  pequena: { name:"Base Pequena", maxBats:2, buildEco:300, buildPol:10, monthlyEco:50, monthlyPol:5 },
+  media:   { name:"Base Média",   maxBats:5, buildEco:600, buildPol:25, monthlyEco:120, monthlyPol:12 },
+  grande:  { name:"Base Grande",  maxBats:10, buildEco:1000, buildPol:50, monthlyEco:250, monthlyPol:25 }
+};
+
+function getMyBases(){ return gameState?.military_bases || []; }
+function getMyInvestments(){ return gameState?.investments || []; }
+
+// Verifica se tenho base no território de tal país (passagem livre)
+function hasBaseIn(hostCountry){
+  return getMyBases().some(b => b.host === hostCountry);
+}
+
+// 2. Criar pedido de base militar (ou construir no próprio território direto)
+async function requestBase(targetCountry, sizeKey){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  const cfg = BASE_TYPES[sizeKey];
+  if(!cfg){ toast("❌ Tamanho inválido"); return; }
+  if(gameState.economy < cfg.buildEco || gameState.political < cfg.buildPol){
+    toast(`❌ Precisa de ${cfg.buildEco}💰 e ${cfg.buildPol}🏛️`); return;
+  }
+
+  if(targetCountry === profile.country){
+    gameState.economy -= cfg.buildEco;
+    gameState.political -= cfg.buildPol;
+    const bases = getMyBases();
+    bases.push({ id: Date.now(), host: profile.country, size: sizeKey, maxBats: cfg.maxBats, monthlyEco: cfg.monthlyEco, monthlyPol: cfg.monthlyPol, created_at: new Date().toISOString() });
+    gameState.military_bases = bases;
+    await sb.from('game_states').update({ economy: gameState.economy, political: gameState.political, military_bases: bases }).eq('user_id', user.id);
+    toast(`🏗️ ${cfg.name} construída no seu território!`);
+    updateStats();
+    await renderMap();
+    return;
+  }
+
+  // Pedido para país estrangeiro
+  const {error} = await sb.from('proposals').insert({
+    type: 'base',
+    from_country: profile.country,
+    from_nick: profile.nick,
+    to_country: targetCountry,
+    payload: { size: sizeKey },
+    status: 'pending'
+  });
+  if(error){ toast("Erro: " + error.message); return; }
+  toast(`📨 Pedido de ${cfg.name} enviado para ${targetCountry}!`);
+}
+
+// 3. Pedido de investimento
+async function requestInvestment(targetCountry, ecoAmount, laborAmount){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  ecoAmount = Math.max(0, parseInt(ecoAmount) || 0);
+  laborAmount = Math.max(0, parseInt(laborAmount) || 0);
+  if(ecoAmount <= 0 && laborAmount <= 0){ toast("❌ Digite um valor válido"); return; }
+  if(gameState.economy < ecoAmount){ toast("❌ Economia insuficiente"); return; }
+  if(gameState.labor < laborAmount){ toast("❌ Mão de obra insuficiente"); return; }
+
+  const cur = CURRENCIES[profile.country] || { name:"Dólar", symbol:"$", rate:1 };
+  const {error} = await sb.from('proposals').insert({
+    type: 'invest',
+    from_country: profile.country,
+    from_nick: profile.nick,
+    to_country: targetCountry,
+    payload: { eco: ecoAmount, labor: laborAmount, currency: cur.name, symbol: cur.symbol },
+    status: 'pending'
+  });
+  if(error){ toast("Erro: " + error.message); return; }
+  toast(`📨 Pedido de investimento (${ecoAmount}💰 / ${laborAmount}🔨) enviado para ${targetCountry}!`);
+}
+
+// 4. Ver e responder pedidos recebidos (bases e investimentos)
+async function openProposalsPanel(){
+  const {data:props} = await sb.from('proposals').select('*').eq('to_country', profile.country).eq('status','pending');
+  const list = (props||[]).map(p => {
+    const fromCo = COUNTRIES.find(c=>c.id===p.from_country) || {flag:'🌍', name:p.from_country};
+    let desc = '';
+    if(p.type === 'base'){
+      const cfg = BASE_TYPES[p.payload.size] || BASE_TYPES.pequena;
+      desc = `Quer construir: ${cfg.name} (custo mensal: ${cfg.monthlyEco}💰, ${cfg.monthlyPol}🏛️)`;
+    } else if(p.type === 'invest'){
+      desc = `Quer investir: ${p.payload.eco||0}💰 e ${p.payload.labor||0}🔨 (moeda: ${p.payload.currency||'?'})`;
     }
+    return `<div class="diplo-item"><div class="info"><div class="title">${fromCo.flag} ${fromCo.name} (${p.type.toUpperCase()})</div><div class="desc">${desc}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="respondProposal(${p.id},'accepted')">✓ Aceitar</button><button class="action-btn danger" onclick="respondProposal(${p.id},'denied')">✕ Negar</button></div></div>`;
+  }).join('') || '<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
+
+  showModal('modal-proposals', `<h3>📨 Pedidos Recebidos</h3>${list}<button class="btn-ghost" style="margin-top:10px" onclick="document.getElementById('modal-proposals').classList.remove('open')">Fechar</button>`);
+}
+
+async function respondProposal(id, decision){
+  const {data:p} = await sb.from('proposals').select('*').eq('id', id).single();
+  if(!p || p.status !== 'pending'){ toast("❌ Pedido inválido"); return; }
+
+  if(decision === 'denied'){
+    await sb.from('proposals').update({status:'denied'}).eq('id', id);
+    toast("❌ Pedido negado");
+    openProposalsPanel();
+    return;
+  }
+
+  // Aceitar
+  const {data:fromGS} = await sb.from('game_states').select('*').eq('country', p.from_country).single();
+  if(!fromGS){ toast("❌ País solicitante não encontrado"); return; }
+
+  if(p.type === 'base'){
+    const cfg = BASE_TYPES[p.payload.size] || BASE_TYPES.pequena;
+    if(fromGS.economy < cfg.buildEco || fromGS.political < cfg.buildPol){
+      toast("❌ O solicitante não tem recursos suficientes"); return;
+    }
+    const bases = fromGS.military_bases || [];
+    bases.push({ id: Date.now(), host: profile.country, size: p.payload.size, maxBats: cfg.maxBats, monthlyEco: cfg.monthlyEco, monthlyPol: cfg.monthlyPol, created_at: new Date().toISOString() });
+    await sb.from('game_states').update({
+      economy: fromGS.economy - cfg.buildEco,
+      political: fromGS.political - cfg.buildPol,
+      military_bases: bases
+    }).eq('country', p.from_country);
+    toast(`🏗️ Base aceita! ${p.from_country} construiu em ${profile.country}.`);
+  } else if(p.type === 'invest'){
+    const eco = parseInt(p.payload.eco)||0;
+    const labor = parseInt(p.payload.labor)||0;
+    if(fromGS.economy < eco || fromGS.labor < labor){
+      toast("❌ O investidor não tem recursos"); return;
+    }
+    const inv = {
+      id: Date.now(),
+      target: profile.country,
+      eco, labor,
+      currency: p.payload.currency,
+      lastEco: gameState.economy || 0,
+      lastLabor: gameState.labor || 0,
+      created_at: new Date().toISOString()
+    };
+    const invs = fromGS.investments || [];
+    invs.push(inv);
+    // Deduz do investidor
+    await sb.from('game_states').update({
+      economy: fromGS.economy - eco,
+      labor: fromGS.labor - labor,
+      investments: invs
+    }).eq('country', p.from_country);
+    // Registra no investido
+    const rec = gameState.received_investments || [];
+    rec.push({ id: inv.id, from_country: p.from_country, eco, labor });
+    gameState.received_investments = rec;
+    await sb.from('game_states').update({received_investments: rec}).eq('user_id', user.id);
+    toast(`💹 Investimento aceito! ${p.from_country} investiu ${eco}💰 e ${labor}🔨.`);
+  }
+
+  await sb.from('proposals').update({status:'accepted'}).eq('id', id);
+  openProposalsPanel();
+}
+
+// 5. Cancelar investimento / base (meus ou recebidos)
+async function cancelMyInvestment(id){
+  const invs = getMyInvestments();
+  const inv = invs.find(x=>x.id===id);
+  if(!inv) return;
+  gameState.investments = invs.filter(x=>x.id!==id);
+  // Devolve principal (simplificado)
+  gameState.economy += inv.eco || 0;
+  gameState.labor += inv.labor || 0;
+  await sb.from('game_states').update({investments:gameState.investments, economy:gameState.economy, labor:gameState.labor}).eq('user_id', user.id);
+  // Remove do recebido do alvo
+  const {data:tg} = await sb.from('game_states').select('*').eq('country', inv.target).single();
+  if(tg){
+    const rec = (tg.received_investments||[]).filter(x=>x.id!==id);
+    await sb.from('game_states').update({received_investments:rec}).eq('country', inv.target);
+  }
+  toast("💸 Investimento cancelado e principal devolvido.");
+  updateStats();
+}
+
+async function cancelInvestmentOnMe(id){
+  const rec = (gameState.received_investments||[]).find(x=>x.id===id);
+  if(!rec) return;
+  gameState.received_investments = (gameState.received_investments||[]).filter(x=>x.id!==id);
+  await sb.from('game_states').update({received_investments:gameState.received_investments}).eq('user_id', user.id);
+  const {data:fg} = await sb.from('game_states').select('*').eq('country', rec.from_country).single();
+  if(fg){
+    const invs = (fg.investments||[]).filter(x=>x.id!==id);
+    await sb.from('game_states').update({
+      investments: invs,
+      economy: (fg.economy||0) + (rec.eco||0),
+      labor: (fg.labor||0) + (rec.labor||0)
+    }).eq('country', rec.from_country);
+  }
+  toast("🛑 Investimento cancelado e devolvido ao investidor.");
+}
+
+async function removeBase(id){
+  const bases = getMyBases();
+  const b = bases.find(x=>x.id===id);
+  if(!b) return;
+  gameState.military_bases = bases.filter(x=>x.id!==id);
+  await sb.from('game_states').update({military_bases:gameState.military_bases}).eq('user_id', user.id);
+  toast("🏚️ Base removida.");
+  await renderMap();
+}
+
+// 6. Processamento mensal de bases, investimentos e dívida
+async function processMonthlyFinance(){
+  if(!gameState || !user || gameState.eliminated) return;
+
+  let eco = gameState.economy || 0;
+  let pol = gameState.political || 0;
+  let lab = gameState.labor || 0;
+  let debt = gameState.debt || 0;
+
+  // Custos das bases
+  let baseEcoCost = 0, basePolCost = 0;
+  (getMyBases()).forEach(b=>{
+    baseEcoCost += b.monthlyEco || 50;
+    basePolCost += b.monthlyPol || 5;
+  });
+  eco -= baseEcoCost;
+  pol -= basePolCost;
+
+  // Renda/manutenção antiga
+  const income = buildingIncome();
+  const maint = armyMaintenance();
+  eco += (income - maint);
+
+  // Investimentos ativos
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const myInvs = getMyInvestments();
+  const remainingInvs = [];
+  for(const inv of myInvs){
+    const tg = (allGS||[]).find(g=>g.country===inv.target);
+    if(!tg){ remainingInvs.push(inv); continue; }
+    // Taxa de crescimento do alvo no último período
+    const prevEco = inv.lastEco || tg.economy || 1;
+    const prevLab = inv.lastLabor || tg.labor || 1;
+    const ecoGrowth = (tg.economy - prevEco) / Math.max(1, Math.abs(prevEco));
+    const labGrowth = (tg.labor - prevLab) / Math.max(1, Math.abs(prevLab));
+
+    if(inv.eco > 0){
+      if(ecoGrowth > 0){
+        eco += Math.floor(inv.eco * Math.min(0.5, ecoGrowth));
+      } else if(ecoGrowth < 0){
+        // Perda do valor investido + % de queda -> remove investimento
+        eco -= Math.floor(inv.eco * Math.abs(ecoGrowth));
+        inv.eco = 0; // principal perdido
+      }
+    }
+    if(inv.labor > 0){
+      if(labGrowth > 0){
+        lab += Math.floor(inv.labor * Math.min(0.5, labGrowth));
+      } else if(labGrowth < 0){
+        lab -= Math.floor(inv.labor * Math.abs(labGrowth));
+        inv.labor = 0;
+      }
+    }
+    inv.lastEco = tg.economy;
+    inv.lastLabor = tg.labor;
+    if(inv.eco > 0 || inv.labor > 0) remainingInvs.push(inv);
+  }
+
+  // Dívida se economia ficar negativa
+  if(eco < 0){
+    debt += Math.abs(eco);
+    eco = 0;
+    pol = Math.max(0, pol - 10);
+    // Consequências da dívida
+    gameState.revolt_risk = (gameState.revolt_risk || 0) + 15;
+    if(Math.random() < 0.4){
+      const lost = Math.floor((gameState.population||0) * 0.03);
+      gameState.population = Math.max(0, (gameState.population||0) - lost);
+      toast(`⚠️ DÍVIDA! Protestos reduziram a população em ${fmt(lost)}`);
+    } else {
+      toast("⚠️ País endividado! Risco de revolta aumentou.");
+    }
+  }
+
+  gameState.economy = Math.max(0, eco);
+  gameState.political = Math.max(0, pol);
+  gameState.labor = Math.max(0, lab);
+  gameState.debt = debt;
+  gameState.investments = remainingInvs;
+
+  await sb.from('game_states').update({
+    economy: gameState.economy,
+    political: gameState.political,
+    labor: gameState.labor,
+    debt: gameState.debt,
+    investments: gameState.investments,
+    population: gameState.population,
+    revolt_risk: gameState.revolt_risk
+  }).eq('user_id', user.id);
+  updateStats();
+}
+
+setInterval(()=>{ if(gameState && !gameState.eliminated) processMonthlyFinance(); }, 60000);
+
+// 7. Sobrescrever renderDiplo para incluir botões de Base, Investir e Pedidos
+const _baseRenderDiplo = renderDiplo;
+renderDiplo = async function(){
+  const c = document.getElementById('diplo-content');
+  if(!c) return;
+  if(currentDiploTab !== 'countries'){ return _baseRenderDiplo(); }
+
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const others = (allGS||[]).filter(g=>g.country!==profile.country && !g.eliminated);
+  c.innerHTML = others.map(g=>{
+    const co = COUNTRIES.find(x=>x.id===g.country)||{flag:'🌍',name:g.country};
+    const warFlag = isAtWar(g.country) ? '⚔️ GUERRA' : '';
+    const allyFlag = isAlly(g.country) ? '🤝 ALIADO' : '';
+    const baseFlag = hasBaseIn(g.country) ? '🏗️ BASE' : '';
+    return `<div class="diplo-item"><div class="info"><div class="title">${co.flag} ${co.name} ${warFlag} ${allyFlag} ${baseFlag}</div><div class="desc">💰${fmt(g.economy)} | 👥${fmt(g.population)} | ⚔️${fmt(g.army)} | 🏛️${fmt(g.political)}</div></div><div style="display:flex;flex-direction:column;gap:4px"><button class="action-btn" onclick="openDonate('${g.country}','${co.name}')">Doar</button><button class="action-btn green" onclick="openAccord('${g.country}','${co.name}')">Acordo</button><button class="action-btn danger" onclick="declareWarOn('${g.country}')">Guerra</button><button class="action-btn" onclick="window._peaceTarget='${g.country}';openPeace()">Paz</button><button class="action-btn" onclick="openBaseModal('${g.country}')">🏗️ Base</button><button class="action-btn" onclick="openInvestModal('${g.country}','${co.name}')">💹 Investir</button></div></div>`;
+  }).join('')||'<p style="color:#8aa4c8">Nenhum país ativo.</p>';
+  c.innerHTML += `<button class="btn-full" style="margin-top:12px" onclick="openProposalsPanel()">📨 Pedidos Recebidos</button>`;
+  c.innerHTML += `<button class="btn-full" onclick="openMyAssetsModal()">🏗️ Minhas Bases / Investimentos</button>`;
+};
+
+// 8. Modais de Base, Investimento e Meus Ativos
+function openBaseModal(targetCountry){
+  const cur = profile.country;
+  const title = targetCountry === cur ? `Base no seu território (${cur})` : `Pedir Base em ${targetCountry}`;
+  showModal('modal-base', `<h3>🏗️ ${title}</h3>
+    <div class="build-item"><div class="info"><div class="title">Base Pequena</div><div class="desc">Custo: 300💰 + 10🏛️ | Mensal: 50💰 + 5🏛️ | Máx: 2 batalhões</div></div><button class="action-btn" onclick="requestBase('${targetCountry}','pequena');document.getElementById('modal-base').classList.remove('open')">Construir</button></div>
+    <div class="build-item"><div class="info"><div class="title">Base Média</div><div class="desc">Custo: 600💰 + 25🏛️ | Mensal: 120💰 + 12🏛️ | Máx: 5 batalhões</div></div><button class="action-btn" onclick="requestBase('${targetCountry}','media');document.getElementById('modal-base').classList.remove('open')">Construir</button></div>
+    <div class="build-item"><div class="info"><div class="title">Base Grande</div><div class="desc">Custo: 1000💰 + 50🏛️ | Mensal: 250💰 + 25🏛️ | Máx: 10 batalhões</div></div><button class="action-btn" onclick="requestBase('${targetCountry}','grande');document.getElementById('modal-base').classList.remove('open')">Construir</button></div>
+  `);
+}
+
+function openInvestModal(targetCountry, name){
+  showModal('modal-invest', `<h3>💹 Investir em ${name}</h3>
+    <input id="inv-eco" type="number" placeholder="Valor em Economia (ex: 600)" min="0">
+    <input id="inv-labor" type="number" placeholder="Valor em Mão de Obra (ex: 0)" min="0">
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">O rendimento mensal será igual à variação % do país. Se o país encolher, você perde o principal + a queda.</p>
+    <button class="btn-full" onclick="requestInvestment('${targetCountry}', document.getElementById('inv-eco').value, document.getElementById('inv-labor').value); document.getElementById('modal-invest').classList.remove('open')">Enviar Pedido</button>
+  `);
+}
+
+async function openMyAssetsModal(){
+  const bases = getMyBases();
+  const invs = getMyInvestments();
+  const rec = gameState.received_investments || [];
+  let html = `<h3>🏗️ Minhas Bases</h3>`;
+  html += bases.length ? bases.map(b=>`<div class="build-item"><div class="info"><div class="title">${b.size.toUpperCase()} em ${b.host}</div><div class="desc">Mensal: ${b.monthlyEco}💰 + ${b.monthlyPol}🏛️</div></div><button class="action-btn danger" onclick="removeBase(${b.id});document.getElementById('modal-assets').classList.remove('open')">Remover</button></div>`).join('') : '<p style="color:#8aa4c8">Nenhuma base.</p>';
+  html += `<h3 style="margin-top:14px">💹 Meus Investimentos</h3>`;
+  html += invs.length ? invs.map(i=>`<div class="build-item"><div class="info"><div class="title">Em ${i.target}</div><div class="desc">${i.eco||0}💰 / ${i.labor||0}🔨</div></div><button class="action-btn danger" onclick="cancelMyInvestment(${i.id});document.getElementById('modal-assets').classList.remove('open')">Cancelar</button></div>`).join('') : '<p style="color:#8aa4c8">Nenhum investimento.</p>';
+  html += `<h3 style="margin-top:14px">📥 Investimentos Recebidos</h3>`;
+  html += rec.length ? rec.map(r=>`<div class="build-item"><div class="info"><div class="title">De ${r.from_country}</div><div class="desc">${r.eco||0}💰 / ${r.labor||0}🔨</div></div><button class="action-btn danger" onclick="cancelInvestmentOnMe(${r.id});document.getElementById('modal-assets').classList.remove('open')">Cancelar</button></div>`).join('') : '<p style="color:#8aa4c8">Nenhum investimento recebido.</p>';
+  showModal('modal-assets', html);
+}
+
+// 9. Bônus de passagem livre se tiver base no país
+const _baseOnMapClick = onMapClick;
+onMapClick = async function(iso){
+  // Verifica se o território pertence a país onde tenho base
+  try {
+    const {data:allGS} = await sb.from('game_states').select('*');
+    const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
+    if(owner && owner.country !== profile.country && hasBaseIn(owner.country) && selectedBattalion !== null){
+      toast("🏗️ Passagem pela sua base militar: sem dano!");
+      // Apenas anexa se estiver em guerra; caso contrário só passa
+      if(!isAtWar(owner.country)){
+        selectedBattalion = null; renderArmy(); return;
+      }
+    }
+  } catch(e){}
+  return _baseOnMapClick(iso);
+};
+
+// 10. Mostrar dívida no topo ao clicar na economia
+document.addEventListener('click', (e)=>{
+  if(e.target && e.target.id === 'st-econ'){
+    toast(`💸 Dívida atual: ${fmt(gameState?.debt||0)}`);
+  }
+});
 </script>
 </body>
 </html>
