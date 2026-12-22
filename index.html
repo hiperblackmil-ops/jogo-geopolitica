@@ -1,4 +1,213 @@
-<script>
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Geopolítica — Estratégia Mundial</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0e17;color:#e8eef7;overflow:hidden;height:100vh}
+#app{height:100vh;display:flex;flex-direction:column}
+.screen{display:none;height:100%;overflow:auto}
+.screen.active{display:flex;flex-direction:column}
+#screen-home{background:radial-gradient(ellipse at top,#1a2a4a 0%,#0a0e17 70%);justify-content:center;align-items:center;padding:24px;text-align:center}
+#screen-home h1{font-size:2.6em;background:linear-gradient(135deg,#4facfe,#00f2fe);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:8px;letter-spacing:1px}
+#screen-home .tagline{color:#8aa4c8;font-size:.95em;margin-bottom:24px}
+.feature-list{display:flex;flex-direction:column;gap:10px;margin-bottom:28px;max-width:340px}
+.feature{display:flex;align-items:center;gap:10px;background:rgba(79,172,254,.08);border:1px solid rgba(79,172,254,.2);border-radius:10px;padding:10px 14px;font-size:.85em;color:#b8d4f0;text-align:left}
+.feature .ico{font-size:1.3em}
+.btn-primary{background:linear-gradient(135deg,#4facfe,#00f2fe);color:#0a0e17;border:none;border-radius:14px;padding:18px 64px;font-size:1.4em;font-weight:800;cursor:pointer;box-shadow:0 8px 32px rgba(79,172,254,.4);transition:transform .15s;letter-spacing:2px}
+.btn-primary:active{transform:scale(.96)}
+#screen-auth{padding:24px;justify-content:center;align-items:center;background:#0a0e17}
+.auth-box{width:100%;max-width:380px;background:#121a2a;border:1px solid #1e2d45;border-radius:16px;padding:28px}
+.auth-box h2{margin-bottom:6px;color:#4facfe}
+.auth-box p{color:#8aa4c8;font-size:.85em;margin-bottom:20px}
+input,select{width:100%;padding:14px;margin-bottom:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;font-size:1em}
+input:focus,select:focus{outline:none;border-color:#4facfe}
+.btn-full{width:100%;padding:14px;background:linear-gradient(135deg,#4facfe,#00f2fe);color:#0a0e17;border:none;border-radius:10px;font-size:1em;font-weight:700;cursor:pointer;margin-bottom:10px}
+.btn-green{width:100%;padding:16px;background:linear-gradient(135deg,#00c853,#00e676);color:#0a0e17;border:none;border-radius:12px;font-size:1.1em;font-weight:800;cursor:pointer;margin-bottom:10px;box-shadow:0 6px 24px rgba(0,200,83,.4)}
+.btn-ghost{width:100%;padding:12px;background:transparent;color:#4facfe;border:1px solid #2a4a6a;border-radius:10px;font-size:.9em;cursor:pointer}
+.auth-msg{color:#ff6b6b;font-size:.85em;margin-top:10px;text-align:center;min-height:20px}
+.auth-ok{color:#00c853}
+#screen-wait{padding:24px;justify-content:center;align-items:center;background:#0a0e17;text-align:center}
+.wait-box{max-width:380px;background:#121a2a;border:1px solid #1e2d45;border-radius:16px;padding:28px}
+.wait-box .icon{font-size:3em;margin-bottom:12px}
+.wait-box h2{color:#4facfe;margin-bottom:8px}
+.wait-box p{color:#8aa4c8;font-size:.85em;margin-bottom:16px}
+#screen-select{padding:16px;background:#0a0e17}
+#screen-select h2{color:#4facfe;margin-bottom:6px;font-size:1.3em}
+#screen-select .sub{color:#8aa4c8;font-size:.8em;margin-bottom:16px}
+.country-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.country-card{background:#121a2a;border:1px solid #1e2d45;border-radius:12px;padding:12px;cursor:pointer;transition:.2s;text-align:center}
+.country-card:active{transform:scale(.97)}
+.country-card.taken{opacity:.35;pointer-events:none;filter:grayscale(1)}
+.country-card .flag{font-size:2em;display:block;margin-bottom:4px}
+.country-card .name{font-size:.8em;font-weight:600;color:#d0e4f7}
+.country-card .pop{font-size:.65em;color:#8aa4c8;margin-top:2px}
+#game-ui{height:100%;display:none;flex-direction:column}
+.topbar{display:flex;gap:8px;padding:8px;background:#121a2a;border-bottom:1px solid #1e2d45;overflow-x:auto;font-size:.72em;flex-shrink:0}
+.stat{display:flex;flex-direction:column;align-items:center;min-width:64px;padding:4px 8px;background:#0a0e17;border-radius:8px;border:1px solid #1e2d45}
+.stat .label{color:#8aa4c8;font-size:.85em}
+.stat .value{color:#4facfe;font-weight:700;font-size:1.1em}
+.main-area{flex:1;position:relative;overflow:hidden;background:#0a0e17}
+#map-container{position:absolute;inset:0;overflow:auto;background:radial-gradient(circle at center,#0f1a2e,#0a0e17)}
+#map-svg{width:100%;height:auto;min-height:100%;display:block}
+.map-country{fill:#2a4a6a;stroke:#0a0e17;stroke-width:.5;cursor:pointer;transition:fill .2s}
+.map-country:hover{fill:#4facfe}
+.map-country.mine{fill:#00c853}
+.map-country.enemy{fill:#ff5252}
+.bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
+.nav-btn{flex:1;padding:10px 4px;background:transparent;border:none;color:#8aa4c8;font-size:.7em;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.nav-btn.active{color:#4facfe}
+.nav-btn .ico{font-size:1.4em}
+.panel{position:absolute;inset:0;background:#0a0e17;z-index:50;overflow:auto;padding:16px;display:none}
+.panel.open{display:block}
+.panel-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;position:sticky;top:0;background:#0a0e17;padding-bottom:8px;border-bottom:1px solid #1e2d45}
+.panel-header h3{color:#4facfe}
+.close-btn{background:#1e2d45;border:none;color:#e8eef7;width:32px;height:32px;border-radius:8px;font-size:1.1em;cursor:pointer}
+.build-item,.unit-item,.diplo-item{background:#121a2a;border:1px solid #1e2d45;border-radius:10px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.build-item .info,.unit-item .info,.diplo-item .info{flex:1;min-width:0}
+.build-item .title,.unit-item .title,.diplo-item .title{font-weight:700;font-size:.9em;color:#d0e4f7}
+.build-item .desc,.unit-item .desc,.diplo-item .desc{font-size:.72em;color:#8aa4c8;margin-top:2px}
+.action-btn{background:linear-gradient(135deg,#4facfe,#00f2fe);color:#0a0e17;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:.8em;cursor:pointer;white-space:nowrap}
+.action-btn:disabled{opacity:.4}
+.action-btn.danger{background:linear-gradient(135deg,#ff5252,#ff1744);color:#fff}
+.action-btn.green{background:linear-gradient(135deg,#00c853,#00e676);color:#0a0e17}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:100;display:none;align-items:center;justify-content:center;padding:20px}
+.modal.open{display:flex}
+.modal-box{background:#121a2a;border:1px solid #1e2d45;border-radius:16px;padding:20px;max-width:400px;width:100%;max-height:80vh;overflow:auto}
+.modal-box h3{color:#4facfe;margin-bottom:12px}
+.toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1e2d45;color:#e8eef7;padding:10px 20px;border-radius:20px;font-size:.85em;z-index:200;opacity:0;transition:opacity .3s;pointer-events:none;border:1px solid #4facfe}
+.toast.show{opacity:1}
+.battle-anim{position:fixed;inset:0;z-index:150;pointer-events:none;display:none;align-items:center;justify-content:center;background:rgba(255,0,0,.15)}
+.battle-anim.active{display:flex;animation:pulse .4s infinite alternate}
+@keyframes pulse{from{background:rgba(255,0,0,.1)}to{background:rgba(255,80,0,.35)}}
+.battle-text{font-size:2.5em;font-weight:900;color:#ff5252;text-shadow:0 0 20px #ff0000;animation:shake .2s infinite}
+@keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-3px,2px)}75%{transform:translate(3px,-2px)}}
+.turn-bar{background:#1a2a4a;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.75em;border-bottom:1px solid #4facfe}
+.turn-timer{color:#ffb74d;font-weight:700}
+.tab-row{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
+.tab{flex:1;min-width:70px;padding:8px;background:#121a2a;border:1px solid #1e2d45;border-radius:8px;color:#8aa4c8;font-size:.78em;cursor:pointer;text-align:center}
+.tab.active{background:#1e3a5f;color:#4facfe;border-color:#4facfe}
+.online-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#00c853;margin-right:5px;box-shadow:0 0 6px #00c853}
+.offline-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#555;margin-right:5px}
+.revolt-warn{background:rgba(255,82,82,.15);border:1px solid #ff5252;border-radius:10px;padding:10px;margin-bottom:12px;font-size:.8em;color:#ff8a80}
+</style>
+</head>
+<body>
+<div id="app">
+
+<div id="screen-home" class="screen active">
+  <h1>🌍 GEOPOLÍTICA</h1>
+  <p class="tagline">Domine nações. Construa impérios. Conquiste o mundo.</p>
+  <div class="feature-list">
+    <div class="feature"><span class="ico">🗺️</span> Mapa-múndi interativo com territórios reais</div>
+    <div class="feature"><span class="ico">⚔️</span> Exércitos, batalhões e guerras épicas</div>
+    <div class="feature"><span class="ico">🤝</span> Alianças, acordos e diplomacia profunda</div>
+    <div class="feature"><span class="ico">💰</span> Economia realista: recursos, impostos e bancos</div>
+    <div class="feature"><span class="ico">👑</span> Estados fantoche, títulos e dominação mundial</div>
+  </div>
+  <button class="btn-primary" onclick="goAuth()">JOGAR</button>
+</div>
+
+<div id="screen-auth" class="screen">
+  <div class="auth-box">
+    <h2>Entrar no Jogo</h2>
+    <p>Digite seu nick e email. Se aprovado, você entra direto.</p>
+    <input id="auth-nick" placeholder="Seu nick (único)" maxlength="20">
+    <input id="auth-email" type="email" placeholder="Seu email">
+    <button class="btn-full" onclick="checkCredentials()">Confirmar</button>
+    <div class="auth-msg" id="auth-msg"></div>
+  </div>
+</div>
+
+<div id="screen-wait" class="screen">
+  <div class="wait-box">
+    <div class="icon">📨</div>
+    <h2>Pedido enviado!</h2>
+    <p id="wait-text">Aguarde o administrador aprovar seu acesso.</p>
+    <button class="btn-full" onclick="checkApproval()">Verificar aprovação</button>
+  </div>
+</div>
+
+<div id="screen-select" class="screen">
+  <h2>Escolha seu país</h2>
+  <p class="sub">⚠️ Você só pode escolher UMA vez. Países em cinza já foram tomados.</p>
+  <div class="country-grid" id="country-grid"></div>
+</div>
+
+<div id="game-ui">
+  <div class="turn-bar">
+    <span id="turn-info">Turno 1</span>
+    <span class="turn-timer" id="turn-timer">10:00</span>
+    <button class="action-btn green" style="padding:4px 10px;font-size:.75em" onclick="confirmTurn()">✓ Confirmar</button>
+  </div>
+  <div class="topbar">
+    <div class="stat"><span class="label">💰 Economia</span><span class="value" id="st-econ">0</span></div>
+    <div class="stat"><span class="label">👥 População</span><span class="value" id="st-pop">0</span></div>
+    <div class="stat"><span class="label">🔨 Mão de obra</span><span class="value" id="st-labor">0</span></div>
+    <div class="stat"><span class="label">🏛️ Poder Pol.</span><span class="value" id="st-pol">0</span></div>
+    <div class="stat"><span class="label">📅 Data</span><span class="value" id="st-date">10/12/01</span></div>
+    <div class="stat"><span class="label">⚔️ Exército</span><span class="value" id="st-army">0</span></div>
+  </div>
+  <div class="main-area">
+    <div id="map-container"><svg id="map-svg" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet"></svg></div>
+
+    <div id="panel-build" class="panel">
+      <div class="panel-header"><h3>🏗️ Construções</h3><button class="close-btn" onclick="closePanel('panel-build')">✕</button></div>
+      <div class="tab-row"><div class="tab active" onclick="buildTab('build',this)">Construir</div><div class="tab" onclick="buildTab('tax',this)">Impostos</div><div class="tab" onclick="buildTab('mine',this)">Minérios</div></div>
+      <div id="build-content"></div>
+    </div>
+
+    <div id="panel-army" class="panel">
+      <div class="panel-header"><h3>⚔️ Exército</h3><button class="close-btn" onclick="closePanel('panel-army')">✕</button></div>
+      <div class="tab-row"><div class="tab active" onclick="armyTab('units',this)">Unidades</div><div class="tab" onclick="armyTab('battalions',this)">Batalhões</div><div class="tab" onclick="armyTab('tech',this)">Tecnologia</div><div class="tab" onclick="armyTab('war',this)">Guerra</div></div>
+      <div id="army-content"></div>
+    </div>
+
+    <div id="panel-diplo" class="panel">
+      <div class="panel-header"><h3>🤝 Diplomacia</h3><button class="close-btn" onclick="closePanel('panel-diplo')">✕</button></div>
+      <div class="tab-row"><div class="tab active" onclick="diploTab('countries',this)">Países</div><div class="tab" onclick="diploTab('alliances',this)">Alianças</div><div class="tab" onclick="diploTab('orgs',this)">Organizações</div><div class="tab" onclick="diploTab('puppets',this)">Fantoches</div></div>
+      <div id="diplo-content"></div>
+    </div>
+
+    <div id="panel-config" class="panel">
+      <div class="panel-header"><h3>⚙️ Configurações</h3><button class="close-btn" onclick="closePanel('panel-config')">✕</button></div>
+      <div class="build-item"><div class="info"><div class="title">🔊 Volume</div><div class="desc">Ajuste o volume</div></div><input type="range" min="0" max="100" value="50" style="width:100px" onchange="saveVolume(this.value)"></div>
+      <div class="build-item"><div class="info"><div class="title">👥 Jogadores online</div><div class="desc">Quem está jogando agora</div></div><button class="action-btn" onclick="showOnline()">Ver lista</button></div>
+      <div class="build-item"><div class="info"><div class="title">🚪 Sair</div><div class="desc">Fazer logout</div></div><button class="action-btn danger" onclick="logout()">Sair</button></div>
+    </div>
+
+    <div id="panel-titles" class="panel">
+      <div class="panel-header"><h3>🏆 Títulos</h3><button class="close-btn" onclick="closePanel('panel-titles')">✕</button></div>
+      <div id="titles-list"></div>
+    </div>
+  </div>
+  <div class="bottom-nav">
+    <button class="nav-btn active" onclick="openPanel('panel-build',this)"><span class="ico">🏗️</span>Construir</button>
+    <button class="nav-btn" onclick="openPanel('panel-army',this)"><span class="ico">⚔️</span>Exército</button>
+    <button class="nav-btn" onclick="openPanel('panel-diplo',this)"><span class="ico">🤝</span>Diplomacia</button>
+    <button class="nav-btn" onclick="openPanel('panel-titles',this)"><span class="ico">🏆</span>Títulos</button>
+    <button class="nav-btn" onclick="openPanel('panel-config',this)"><span class="ico">⚙️</span>Config</button>
+  </div>
+</div>
+
+<div class="modal" id="modal-paz"><div class="modal-box"><h3>🕊️ Pedido de Paz</h3><p style="color:#8aa4c8;font-size:.85em;margin-bottom:14px">Escolha o que fazer:</p><button class="btn-full" onclick="peaceOption('take')">Tomar todo o território</button><button class="btn-full" onclick="peaceOption('return')">Devolver território</button><button class="btn-full" style="background:linear-gradient(135deg,#ff5252,#ff1744);color:#fff" onclick="peaceOption('puppet')">Tornar Estado Fantoche</button><button class="btn-ghost" onclick="closeModal('modal-paz')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras</option></select><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-ally"><div class="modal-box"><h3>🤝 Criar Aliança</h3><input id="ally-name" placeholder="Nome"><input id="ally-sigla" placeholder="Sigla"><input id="ally-desc" placeholder="Descrição"><select id="ally-type"><option value="militar">Militar</option><option value="economica">Econômica</option><option value="comercial">Comercial</option><option value="geral">Geral</option></select><button class="btn-full" onclick="confirmAlly()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-ally')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-org"><div class="modal-box"><h3>🏛️ Criar Organização</h3><input id="org-name" placeholder="Nome"><input id="org-sigla" placeholder="Sigla"><input id="org-desc" placeholder="Descrição"><select id="org-type"><option value="economica">Econômica</option><option value="militar">Militar</option><option value="politica">Política</option><option value="humanitaria">Humanitária</option></select><button class="btn-full" onclick="confirmOrg()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-org')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-accord"><div class="modal-box"><h3>📜 Acordo com <span id="accord-target"></span></h3><select id="accord-type"><option value="comercial">Comercial</option><option value="militar">Militar</option><option value="paz">Paz</option><option value="defesa">Defesa Mútua</option></select><button class="btn-full" onclick="confirmAccord()">Propor</button><button class="btn-ghost" onclick="closeModal('modal-accord')">Cancelar</button></div></div>
+
+<div class="modal" id="modal-online"><div class="modal-box"><h3>👥 Jogadores</h3><div id="online-list"></div><button class="btn-ghost" onclick="closeModal('modal-online')">Fechar</button></div></div>
+
+<div class="toast" id="toast"></div>
+<div class="battle-anim" id="battle-anim"><div class="battle-text">⚔️ BATALHA!</div></div>
+</div><script>
 const SUPABASE_URL = "https://bxwsdtopdhoufwefkbev.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4d3NkdG9wZGhvdWZ3ZWZrYmV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzI4NTUsImV4cCI6MjExMzQ0ODg1NX0.WtZG8jmKOK9ukfrJyhKybcNd6G9wBcWShXc9-NqQaIA";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -445,7 +654,7 @@ function advanceTroops(){
   const anim = document.getElementById('battle-anim');
   anim.classList.add('active'); beep(200,0.3);
   setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
-  }// ============ DIPLOMACIA ============
+    }// ============ DIPLOMACIA ============
 function diploTab(t, el){
   currentDiploTab = t;
   document.querySelectorAll('#panel-diplo .tab').forEach(x=>x.classList.remove('active'));
