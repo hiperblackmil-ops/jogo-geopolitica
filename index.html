@@ -57,8 +57,6 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .map-country:hover{fill:#4facfe}
 .map-country.mine{fill:#00c853}
 .map-country.enemy{fill:#ff5252}
-.map-country.conquered{fill:#ffb300;animation:blink .5s infinite}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:.6}}
 .bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
 .nav-btn{flex:1;padding:10px 4px;background:transparent;border:none;color:#8aa4c8;font-size:.7em;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 .nav-btn.active{color:#4facfe}
@@ -268,19 +266,11 @@ const TITLES = [
   {id:"peacekeeper",name:"🕊️ Pacificador",desc:"Faça 3 acordos de paz",req:"3 acordos"}
 ];
 
-let user = null;
-let profile = null;
-let myCountry = null;
-let gameState = null;
-let allPlayers = [];
-let turnEnds = 0;
-let turnTimerInterval = null;
-let gameTimeInterval = null;
-let mapData = null;
-let pendingInfo = null;
-let audioCtx = null;
-let volume = 0.5;
-let onlineInterval = null;
+let user = null, profile = null, myCountry = null, gameState = null, allPlayers = [];
+let turnEnds = 0, turnTimerInterval = null, gameTimeInterval = null, mapData = null, pendingInfo = null;
+let audioCtx = null, volume = 0.5, onlineInterval = null;
+let currentBuildTab = 'build', currentArmyTab = 'units', currentDiploTab = 'countries';
+let donateTargetId = null, accordTargetId = null;
 
 function beep(freq, dur=0.1) {
   try {
@@ -288,8 +278,7 @@ function beep(freq, dur=0.1) {
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.connect(g); g.connect(audioCtx.destination);
-    o.frequency.value = freq;
-    g.gain.value = volume * 0.15;
+    o.frequency.value = freq; g.gain.value = volume * 0.15;
     o.start(); o.stop(audioCtx.currentTime + dur);
   } catch(e){}
 }
@@ -321,16 +310,14 @@ async function checkCredentials(){
   const nick = document.getElementById('auth-nick').value.trim();
   const email = document.getElementById('auth-email').value.trim().toLowerCase();
   const msg = document.getElementById('auth-msg');
-  msg.className = 'auth-msg';
-  msg.textContent = "Verificando...";
+  msg.className = 'auth-msg'; msg.textContent = "Verificando...";
   if(!nick || nick.length < 3){ msg.textContent = "Nick precisa ter pelo menos 3 caracteres"; return; }
   if(!/^[A-Za-z0-9_ ]+$/.test(nick)){ msg.textContent = "Nick só pode ter letras, números, espaço e _"; return; }
   const ev = await validEmail(email);
   if(!ev.ok){ msg.textContent = ev.msg; return; }
   const {data:players} = await sb.from('players').select('nick');
   if((players||[]).some(p=>p.nick && p.nick.toLowerCase() === nick.toLowerCase())){
-    msg.textContent = "❌ Esse nick já está em uso";
-    return;
+    msg.textContent = "❌ Esse nick já está em uso"; return;
   }
   const {data:pends} = await sb.from('pending_requests').select('*');
   const existing = (pends||[]).find(p=>p.nick.toLowerCase() === nick.toLowerCase());
@@ -343,8 +330,7 @@ async function checkCredentials(){
   if(error){ msg.textContent = "Erro: " + error.message; return; }
   pendingInfo = newReq;
   document.getElementById('wait-text').textContent = `Pedido enviado para ${email}. Aguarde o administrador aprovar.`;
-  showScreen('screen-wait');
-  msg.textContent = "";
+  showScreen('screen-wait'); msg.textContent = "";
 }
 
 async function checkApproval(){
@@ -384,10 +370,8 @@ async function renderCountries(){
   grid.innerHTML = COUNTRIES.map(c=>{
     const t = taken.has(c.id);
     return `<div class="country-card ${t?'taken':''}" onclick="selectCountry('${c.id}')">
-      <span class="flag">${c.flag}</span>
-      <div class="name">${c.name}</div>
-      <div class="pop">${t?'Ocupado':fmt(c.pop)+' hab.'}</div>
-    </div>`;
+      <span class="flag">${c.flag}</span><div class="name">${c.name}</div>
+      <div class="pop">${t?'Ocupado':fmt(c.pop)+' hab.'}</div></div>`;
   }).join('');
 }
 async function selectCountry(id){
@@ -396,8 +380,7 @@ async function selectCountry(id){
   const {data:existing} = await sb.from('players').select('*').eq('country',id);
   if(existing && existing.length>0){ toast("❌ País já ocupado!"); return; }
   await sb.from('players').update({country:id}).eq('user_id', user.id);
-  profile.country = id;
-  myCountry = c;
+  profile.country = id; myCountry = c;
   await createInitialState(id);
   toast(`✅ Você escolheu ${c.flag} ${c.name}!`);
   setTimeout(enterGame, 800);
@@ -414,12 +397,11 @@ async function createInitialState(cid){
     tax_rate: 10, revolt_risk: 0, defense: 10, bank_money: 0,
     territories: [cid], puppets: [], allies: [], orgs: [], title: null,
     battalions: [], controlled_by: null, puppet_tax: 0.6,
+    truce_with: [], defense_pact: [], trade_deal: [],
     game_date: {day:10,month:12,year:1}, turn_ready: false
   };
   await sb.from('game_states').upsert(initial,{onConflict:'user_id'});
-}
-
-async function enterGame(){
+}async function enterGame(){
   document.getElementById('screen-home').classList.remove('active');
   document.getElementById('screen-auth').classList.remove('active');
   document.getElementById('screen-wait').classList.remove('active');
@@ -433,7 +415,10 @@ async function enterGame(){
   await renderMap();
   updateStats(); renderBuildContent(); startTurnTimer(); startGameClock(); applyDate(); renderTitles();
   startOnlineHeartbeat();
-}async function renderMap(){
+  checkAdmin();
+}
+
+async function renderMap(){
   const svg = document.getElementById('map-svg');
   try {
     const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
@@ -465,10 +450,7 @@ async function enterGame(){
   });
   svg.innerHTML = html;
 }
-function onMapClick(iso){
-  if(iso === profile.country) toast("🏠 Este é o seu país");
-  else toast("🌍 Território: " + iso);
-}
+function onMapClick(iso){ if(iso === profile.country) toast("🏠 Este é o seu país"); else toast("🌍 Território: " + iso); }
 
 function updateStats(){
   if(!gameState) return;
@@ -516,14 +498,11 @@ async function confirmTurn(){
   const {data:allGS} = await sb.from('game_states').select('turn_ready');
   if(allGS && allGS.every(g=>g.turn_ready)){
     await sb.from('game_states').update({turn_ready:false}).neq('user_id','');
-    toast("🚀 Próxima rodada!");
-    startTurnTimer();
+    toast("🚀 Próxima rodada!"); startTurnTimer();
     document.getElementById('turn-info').textContent = "Turno atual";
   }
 }
 
-// ============ CONSTRUÇÕES / IMPOSTOS / MINÉRIOS ============
-let currentBuildTab = 'build';
 function buildTab(t, el){
   currentBuildTab = t;
   document.querySelectorAll('#panel-build .tab').forEach(x=>x.classList.remove('active'));
@@ -537,30 +516,20 @@ function renderBuildContent(){
     c.innerHTML = BUILDINGS.map(b=>{
       const owned = gameState.buildings?.[b.id] || 0;
       const can = gameState.economy >= b.cost;
-      return `<div class="build-item">
-        <div class="info"><div class="title">${b.name} ${owned>0?`(x${owned})`:''}</div><div class="desc">${b.desc} — Custo: 💰${b.cost}</div></div>
-        <button class="action-btn" ${can?'':'disabled'} onclick="build('${b.id}')">Construir</button>
-      </div>`;
+      return `<div class="build-item"><div class="info"><div class="title">${b.name} ${owned>0?`(x${owned})`:''}</div><div class="desc">${b.desc} — Custo: 💰${b.cost}</div></div><button class="action-btn" ${can?'':'disabled'} onclick="build('${b.id}')">Construir</button></div>`;
     }).join('');
   } else if(currentBuildTab === 'tax'){
-    const tax = gameState.tax_rate || 10;
-    const rev = gameState.revolt_risk || 0;
+    const tax = gameState.tax_rate || 10, rev = gameState.revolt_risk || 0;
     c.innerHTML = `${rev > 50 ? '<div class="revolt-warn">⚠️ RISCO DE REVOLTA ALTO! Diminua os impostos!</div>' : ''}
-      <div class="build-item"><div class="info"><div class="title">📊 Imposto atual: ${tax}%</div><div class="desc">Impostos altos geram manifestações e revoltas</div></div></div>
-      <div style="display:flex;gap:8px;margin-bottom:12px">
-        <button class="action-btn" onclick="setTax(${Math.max(0,tax-5)})">-5%</button>
-        <button class="action-btn" onclick="setTax(${Math.min(60,tax+5)})">+5%</button>
-      </div>
+      <div class="build-item"><div class="info"><div class="title">📊 Imposto atual: ${tax}%</div><div class="desc">Impostos altos geram revoltas</div></div></div>
+      <div style="display:flex;gap:8px;margin-bottom:12px"><button class="action-btn" onclick="setTax(${Math.max(0,tax-5)})">-5%</button><button class="action-btn" onclick="setTax(${Math.min(60,tax+5)})">+5%</button></div>
       <div class="build-item"><div class="info"><div class="title">💰 Arrecadar impostos</div><div class="desc">Ganha dinheiro conforme imposto e população</div></div><button class="action-btn green" onclick="collectTax()">Arrecadar</button></div>
       <div class="build-item"><div class="info"><div class="title">📉 Risco de revolta: ${rev}%</div><div class="desc">Aumenta com impostos altos</div></div></div>`;
   } else {
     const discovered = gameState.minerals_discovered || {};
     const all = myCountry.resources || [];
-    c.innerHTML = `<div class="build-item"><div class="info"><div class="title">🔍 Prospecção</div><div class="desc">Descubra um minério escondido no seu território</div></div><button class="action-btn" onclick="prospectMineral()">Prospectar</button></div>` +
-      all.map(r=>{
-        const d = discovered[r];
-        return `<div class="build-item"><div class="info"><div class="title">${d ? '✅ ' + r : '❓ Desconhecido'}</div><div class="desc">${d ? 'Descoberto!' : 'Ainda não descoberto'}</div></div></div>`;
-      }).join('');
+    c.innerHTML = `<div class="build-item"><div class="info"><div class="title">🔍 Prospecção</div><div class="desc">Descubra um minério escondido</div></div><button class="action-btn" onclick="prospectMineral()">Prospectar</button></div>` +
+      all.map(r=>`<div class="build-item"><div class="info"><div class="title">${discovered[r] ? '✅ ' + r : '❓ Desconhecido'}</div><div class="desc">${discovered[r] ? 'Descoberto!' : 'Ainda não descoberto'}</div></div></div>`).join('');
   }
 }
 async function build(id){
@@ -574,15 +543,13 @@ async function build(id){
   if(id==='fortress'){ gameState.defense += 10; }
   if(id==='bank'){ gameState.economy += 100; }
   await sb.from('game_states').update({economy:gameState.economy,labor:gameState.labor,political:gameState.political,defense:gameState.defense,army:gameState.army,buildings:gameState.buildings}).eq('user_id',user.id);
-  toast(`✅ ${b.name} construído!`);
-  updateStats(); renderBuildContent();
+  toast(`✅ ${b.name} construído!`); updateStats(); renderBuildContent();
 }
 async function setTax(v){
   gameState.tax_rate = v;
   if(v > 30){ gameState.revolt_risk = (gameState.revolt_risk||0) + (v-30); }
   await sb.from('game_states').update({tax_rate:v, revolt_risk:gameState.revolt_risk}).eq('user_id',user.id);
-  toast(`📊 Imposto ajustado para ${v}%`);
-  renderBuildContent();
+  toast(`📊 Imposto ajustado para ${v}%`); renderBuildContent();
 }
 async function collectTax(){
   const tax = gameState.tax_rate || 10;
@@ -592,9 +559,7 @@ async function collectTax(){
     gameState.population -= Math.floor(gameState.population*0.01);
     gameState.economy -= Math.floor(gain*0.5);
     toast("🔥 REVOLTA! População e economia caíram!");
-  } else {
-    toast(`💰 +${gain} de impostos`);
-  }
+  } else { toast(`💰 +${gain} de impostos`); }
   await sb.from('game_states').update({economy:gameState.economy,population:gameState.population,revolt_risk:gameState.revolt_risk}).eq('user_id',user.id);
   updateStats(); renderBuildContent();
 }
@@ -602,19 +567,15 @@ async function prospectMineral(){
   const all = myCountry.resources || [];
   const disc = gameState.minerals_discovered || {};
   const missing = all.filter(r=>!disc[r]);
-  if(missing.length === 0){ toast("✅ Todos os minérios já foram descobertos!"); return; }
-  if(gameState.economy < 200){ toast("❌ Precisa de 200 de economia para prospectar"); return; }
+  if(missing.length === 0){ toast("✅ Todos os minérios já descobertos!"); return; }
+  if(gameState.economy < 200){ toast("❌ Precisa de 200 de economia"); return; }
   gameState.economy -= 200;
   const found = missing[Math.floor(Math.random()*missing.length)];
-  disc[found] = true;
-  gameState.minerals_discovered = disc;
+  disc[found] = true; gameState.minerals_discovered = disc;
   await sb.from('game_states').update({economy:gameState.economy, minerals_discovered:disc}).eq('user_id',user.id);
-  toast(`⛏️ Minério descoberto: ${found}!`);
-  updateStats(); renderBuildContent();
+  toast(`⛏️ Minério descoberto: ${found}!`); updateStats(); renderBuildContent();
 }
 
-// ============ EXÉRCITO ============
-let currentArmyTab = 'units';
 function armyTab(t, el){
   currentArmyTab = t;
   document.querySelectorAll('#panel-army .tab').forEach(x=>x.classList.remove('active'));
@@ -629,10 +590,7 @@ function renderArmy(){
       const techLvl = gameState.tech_level?.[u.id] || 0;
       const locked = u.tech > techLvl;
       const can = !locked && gameState.economy >= u.cost;
-      return `<div class="unit-item">
-        <div class="info"><div class="title">${u.name} ${locked?'🔒':''}</div><div class="desc">${u.desc} | ATQ ${u.atk} DEF ${u.def} | 💰${u.cost}</div></div>
-        <button class="action-btn" ${can?'':'disabled'} onclick="recruit('${u.id}')">Recrutar</button>
-      </div>`;
+      return `<div class="unit-item"><div class="info"><div class="title">${u.name} ${locked?'🔒':''}</div><div class="desc">${u.desc} | ATQ ${u.atk} DEF ${u.def} | 💰${u.cost}</div></div><button class="action-btn" ${can?'':'disabled'} onclick="recruit('${u.id}')">Recrutar</button></div>`;
     }).join('');
   } else if(currentArmyTab === 'battalions'){
     const bats = gameState.battalions || [];
@@ -643,17 +601,12 @@ function renderArmy(){
       const lvl = gameState.tech_level?.[u.id] || 0;
       const cost = u.cost * 3 * (lvl+1);
       const can = gameState.economy >= cost;
-      return `<div class="unit-item">
-        <div class="info"><div class="title">${u.name} — Nível ${lvl}</div><div class="desc">Próximo nível: 💰${cost}</div></div>
-        <button class="action-btn" ${can?'':'disabled'} onclick="upgradeTech('${u.id}')">Evoluir</button>
-      </div>`;
+      return `<div class="unit-item"><div class="info"><div class="title">${u.name} — Nível ${lvl}</div><div class="desc">Próximo nível: 💰${cost}</div></div><button class="action-btn" ${can?'':'disabled'} onclick="upgradeTech('${u.id}')">Evoluir</button></div>`;
     }).join('');
   } else {
-    c.innerHTML = `
-      <div class="build-item"><div class="info"><div class="title">⚔️ Declarar Guerra</div><div class="desc">Custa 50 poder político</div></div><button class="action-btn danger" onclick="declareWar()">Declarar</button></div>
+    c.innerHTML = `<div class="build-item"><div class="info"><div class="title">⚔️ Declarar Guerra</div><div class="desc">Custa 50 poder político</div></div><button class="action-btn danger" onclick="declareWar()">Declarar</button></div>
       <div class="build-item"><div class="info"><div class="title">🕊️ Pedir Paz</div><div class="desc">Encerrar conflitos</div></div><button class="action-btn" onclick="openPeace()">Pedir Paz</button></div>
-      <div class="build-item"><div class="info"><div class="title">🚀 Avançar Tropas</div><div class="desc">Move batalhões e domina território</div></div><button class="action-btn" onclick="advanceTroops()">Avançar</button></div>
-    `;
+      <div class="build-item"><div class="info"><div class="title">🚀 Avançar Tropas</div><div class="desc">Move batalhões</div></div><button class="action-btn" onclick="advanceTroops()">Avançar</button></div>`;
   }
 }
 async function recruit(id){
@@ -662,11 +615,9 @@ async function recruit(id){
   const techLvl = gameState.tech_level?.[u.id] || 0;
   if(u.tech > techLvl){ toast("🔒 Tecnologia bloqueada"); return; }
   if(gameState.economy < u.cost){ toast("❌ Sem economia"); return; }
-  gameState.economy -= u.cost;
-  gameState.army += 10;
+  gameState.economy -= u.cost; gameState.army += 10;
   await sb.from('game_states').update({economy:gameState.economy,army:gameState.army}).eq('user_id',user.id);
-  toast(`✅ ${u.name} recrutado!`);
-  updateStats(); renderArmy();
+  toast(`✅ ${u.name} recrutado!`); updateStats(); renderArmy();
 }
 async function upgradeTech(id){
   const u = UNITS.find(x=>x.id===id);
@@ -674,11 +625,9 @@ async function upgradeTech(id){
   const lvl = gameState.tech_level?.[u.id] || 0;
   const cost = u.cost * 3 * (lvl+1);
   if(gameState.economy < cost){ toast("❌ Sem economia"); return; }
-  gameState.economy -= cost;
-  gameState.tech_level[u.id] = lvl+1;
+  gameState.economy -= cost; gameState.tech_level[u.id] = lvl+1;
   await sb.from('game_states').update({economy:gameState.economy,tech_level:gameState.tech_level}).eq('user_id',user.id);
-  toast(`🚀 ${u.name} nível ${lvl+1}!`);
-  updateStats(); renderArmy();
+  toast(`🚀 ${u.name} nível ${lvl+1}!`); updateStats(); renderArmy();
 }
 async function createBattalion(){
   if(gameState.economy < 100){ toast("❌ Precisa de 100 de economia"); return; }
@@ -687,410 +636,22 @@ async function createBattalion(){
   bats.push({name:`Batalhão ${bats.length+1}`, soldiers: 50, tanks: 5});
   gameState.battalions = bats;
   await sb.from('game_states').update({economy:gameState.economy, battalions:bats}).eq('user_id',user.id);
-  toast("✅ Batalhão criado!");
-  updateStats(); renderArmy();
+  toast("✅ Batalhão criado!"); updateStats(); renderArmy();
 }
 async function moveBattalion(i){
   const anim = document.getElementById('battle-anim');
-  anim.classList.add('active');
-  beep(200,0.3);
+  anim.classList.add('active'); beep(200,0.3);
   setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Batalhão avançou!"); }, 2000);
 }
 async function declareWar(){
   if(gameState.political < 50){ toast("❌ Poder político insuficiente"); return; }
   gameState.political -= 50;
   await sb.from('game_states').update({political:gameState.political}).eq('user_id',user.id);
-  toast("⚔️ Guerra declarada!");
-  updateStats();
+  toast("⚔️ Guerra declarada!"); updateStats();
 }
 function openPeace(){ document.getElementById('modal-paz').classList.add('open'); }
-async function peaceOption(opt){
-  closeModal('modal-paz');
-  if(opt==='take') toast("🗺️ Território anexado!");
-  else if(opt==='return') toast("🕊️ Território devolvido!");
-  else if(opt==='puppet'){ toast("🎭 Estado Fantoche criado!"); }
-}
 function advanceTroops(){
   const anim = document.getElementById('battle-anim');
-  anim.classList.add('active');
-  beep(200,0.3);
+  anim.classList.add('active'); beep(200,0.3);
   setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
-}
-
-// ============ DIPLOMACIA ============
-let currentDiploTab = 'countries';
-function diploTab(t, el){
-  currentDiploTab = t;
-  document.querySelectorAll('#panel-diplo .tab').forEach(x=>x.classList.remove('active'));
-  if(el) el.classList.add('active');
-  renderDiplo();
-}
-async function renderDiplo(){
-  const c = document.getElementById('diplo-content');
-  if(!c) return;
-  const {data:allGS} = await sb.from('game_states').select('*');
-  if(currentDiploTab === 'countries'){
-    const others = (allGS||[]).filter(g=>g.country!==profile.country);
-    c.innerHTML = others.map(g=>{
-      const co = COUNTRIES.find(x=>x.id===g.country) || {flag:'🌍',name:g.country};
-      return `<div class="diplo-item">
-        <div class="info"><div class="title">${co.flag} ${co.name}</div><div class="desc">💰${fmt(g.economy)} | 👥${fmt(g.population)} | ⚔️${fmt(g.army)}</div></div>
-        <div style="display:flex;flex-direction:column;gap:4px">
-          <button class="action-btn" onclick="openDonate('${g.country}','${co.name}')">Doar</button>
-          <button class="action-btn green" onclick="openAccord('${g.country}','${co.name}')">Acordo</button>
-        </div>
-      </div>`;
-    }).join('') || '<p style="color:#8aa4c8">Nenhum outro país ainda.</p>';
-    c.innerHTML += `<button class="btn-full" style="margin-top:12px" onclick="document.getElementById('modal-ally').classList.add('open')">🤝 Criar Aliança</button>`;
-    c.innerHTML += `<button class="btn-full" onclick="document.getElementById('modal-org').classList.add('open')">🏛️ Criar Organização</button>`;
-  } else if(currentDiploTab === 'alliances'){
-    c.innerHTML = (gameState.allies||[]).map(a=>`<div class="diplo-item"><div class="info"><div class="title">🤝 ${a}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma aliança.</p>';
-  } else if(currentDiploTab === 'orgs'){
-    c.innerHTML = (gameState.orgs||[]).map(o=>`<div class="diplo-item"><div class="info"><div class="title">🏛️ ${o}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma organização.</p>';
-  } else {
-    c.innerHTML = (gameState.puppets||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title">🎭 ${p}</div></div><button class="action-btn danger" onclick="releasePuppet('${p}')">Libertar</button></div>`).join('') || '<p style="color:#8aa4c8">Nenhum estado fantoche.</p>';
   }
-}
-async function releasePuppet(p){
-  gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
-  await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
-  toast("🕊️ Estado Fantoche libertado!"); renderDiplo();
-}
-
-let donateTargetId = null;
-function openDonate(id,name){ donateTargetId=id; document.getElementById('donate-target').textContent=name; document.getElementById('modal-donate').classList.add('open'); }
-async function confirmDonate(){
-  const amt = parseInt(document.getElementById('donate-amount').value);
-  const type = document.getElementById('donate-type').value;
-  if(!amt || amt<=0){ toast("❌ Valor inválido"); return; }
-  if(type==='money'){
-    if(gameState.economy < amt){ toast("❌ Sem economia"); return; }
-    gameState.economy -= amt;
-    const {data:tg} = await sb.from('game_states').select('*').eq('country',donateTargetId).single();
-    if(tg){ await sb.from('game_states').update({economy:tg.economy+amt}).eq('country',donateTargetId); }
-    await sb.from('game_states').update({economy:gameState.economy}).eq('user_id',user.id);
-  } else if(type==='labor'){
-    if(gameState.labor < amt){ toast("❌ Sem mão de obra"); return; }
-    gameState.labor -= amt;
-    await sb.from('game_states').update({labor:gameState.labor}).eq('user_id',user.id);
-  } else if(type==='political'){
-    if(gameState.political < amt){ toast("❌ Sem poder político"); return; }
-    gameState.political -= amt;
-    await sb.from('game_states').update({political:gameState.political}).eq('user_id',user.id);
-  } else {
-    toast("🗺️ Terras doadas!");
-  }
-  closeModal('modal-donate'); updateStats();
-  toast("💸 Doação enviada!");
-}
-async function confirmAlly(){
-  const name = document.getElementById('ally-name').value.trim();
-  const sigla = document.getElementById('ally-sigla').value.trim();
-  const desc = document.getElementById('ally-desc').value.trim();
-  const type = document.getElementById('ally-type').value;
-  if(!name || !sigla){ toast("❌ Preencha nome e sigla"); return; }
-  gameState.allies = [...(gameState.allies||[]), `${sigla} - ${name} (${type})`];
-  await sb.from('game_states').update({allies:gameState.allies}).eq('user_id',user.id);
-  closeModal('modal-ally'); toast(`🤝 Aliança "${name}" criada!`);
-}
-async function confirmOrg(){
-  const name = document.getElementById('org-name').value.trim();
-  const sigla = document.getElementById('org-sigla').value.trim();
-  const desc = document.getElementById('org-desc').value.trim();
-  const type = document.getElementById('org-type').value;
-  if(!name || !sigla){ toast("❌ Preencha nome e sigla"); return; }
-  gameState.orgs = [...(gameState.orgs||[]), `${sigla} - ${name} (${type})`];
-  await sb.from('game_states').update({orgs:gameState.orgs}).eq('user_id',user.id);
-  closeModal('modal-org'); toast(`🏛️ Organização "${name}" criada!`);
-}
-let accordTargetId = null;
-function openAccord(id,name){ accordTargetId=id; document.getElementById('accord-target').textContent=name; document.getElementById('modal-accord').classList.add('open'); }
-async function confirmAccord(){
-  const type = document.getElementById('accord-type').value;
-  closeModal('modal-accord');
-  toast(`📜 Acordo ${type} proposto!`);
-}
-
-// ============ TÍTULOS ============
-function renderTitles(){
-  const list = document.getElementById('titles-list');
-  if(!list) return;
-  list.innerHTML = TITLES.map(t=>`<div class="build-item"><div class="info"><div class="title">${t.name}</div><div class="desc">${t.desc} — ${t.req}</div></div><button class="action-btn" onclick="equipTitle('${t.id}')">Equipar</button></div>`).join('');
-}
-async function equipTitle(id){
-  gameState.title = id;
-  await sb.from('game_states').update({title:id}).eq('user_id',user.id);
-  toast("🏆 Título equipado!");
-}
-
-// ============ ONLINE/OFFLINE ============
-function startOnlineHeartbeat(){
-  if(onlineInterval) clearInterval(onlineInterval);
-  onlineInterval = setInterval(async ()=>{
-    if(!profile) return;
-    await sb.from('players').update({online:true}).eq('user_id', profile.user_id);
-  }, 30000);
-}
-async function showOnline(){
-  const {data:ps} = await sb.from('players').select('*');
-  const list = document.getElementById('online-list');
-  list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick || 'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
-  document.getElementById('modal-online').classList.add('open');
-// ============ BLOCO NOVO: ADMIN, TERRAS, FANTOCHE 60%, ACORDOS REAIS ============
-
-async function openAdminPanel(){
-  const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
-  const {data:allP} = await sb.from('players').select('*');
-  const list = (reqs||[]).map(r=>`<div class="diplo-item"><div class="info"><div class="title">${r.nick}</div><div class="desc">${r.email}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="approveReq(${r.id})">✓</button><button class="action-btn danger" onclick="denyReq(${r.id})">✕</button></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
-  const playersList = (allP||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'?'}</div><div class="desc">${p.email} — ${p.country||'sem país'}</div></div></div>`).join('');
-  showModal('modal-admin', `<h3>👑 Painel Admin</h3><p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">Pedidos pendentes:</p>${list}<p style="color:#8aa4c8;font-size:.8em;margin:12px 0 8px">Todos os jogadores:</p>${playersList}`);
-}
-async function approveReq(id){
-  await sb.from('pending_requests').update({status:'approved'}).eq('id',id);
-  toast("✅ Aprovado!"); openAdminPanel();
-}
-async function denyReq(id){
-  await sb.from('pending_requests').update({status:'denied'}).eq('id',id);
-  toast("❌ Negado!"); openAdminPanel();
-}
-function showModal(id, html){
-  let m = document.getElementById(id);
-  if(!m){ m = document.createElement('div'); m.id = id; m.className = 'modal'; m.innerHTML = '<div class="modal-box" id="'+id+'-box"></div>'; document.body.appendChild(m); }
-  document.getElementById(id+'-box').innerHTML = html + '<button class="btn-ghost" style="margin-top:10px" onclick="document.getElementById(\''+id+'\').classList.remove(\'open\')">Fechar</button>';
-  m.classList.add('open');
-}
-
-async function donateLand(targetCountry, iso){
-  if(!gameState.territories.includes(iso)){ toast("❌ Você não possui esse território"); return; }
-  gameState.territories = gameState.territories.filter(t=>t!==iso);
-  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
-  if(tg){
-    const nt = [...(tg.territories||[]), iso];
-    await sb.from('game_states').update({territories:nt}).eq('country',targetCountry);
-  }
-  await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
-  toast(`🗺️ Território ${iso} doado para ${targetCountry}!`);
-  await renderMap();
-}
-
-async function processPuppets(){
-  if(!gameState.puppets || gameState.puppets.length===0) return;
-  const {data:allGS} = await sb.from('game_states').select('*');
-  for(const puppetCountry of gameState.puppets){
-    const pg = (allGS||[]).find(g=>g.country===puppetCountry);
-    if(pg && pg.controlled_by === gameState.country){
-      const transferEco = Math.floor((pg.economy||0) * 0.6);
-      const transferLab = Math.floor((pg.labor||0) * 0.6);
-      if(transferEco > 0 || transferLab > 0){
-        pg.economy -= transferEco;
-        pg.labor -= transferLab;
-        await sb.from('game_states').update({economy:pg.economy, labor:pg.labor}).eq('country',puppetCountry);
-        gameState.economy += transferEco;
-        gameState.labor += transferLab;
-      }
-    }
-  }
-  await sb.from('game_states').update({economy:gameState.economy, labor:gameState.labor}).eq('user_id',user.id);
-  updateStats();
-}
-
-async function applyAccordEffects(targetCountry, type){
-  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
-  if(!tg) return;
-  if(type === 'paz'){
-    const {data:wars} = await sb.from('wars').select('*');
-    for(const w of (wars||[])){
-      if(w.attacker===gameState.country || w.defender===gameState.country){
-        await sb.from('wars').update({status:'peace'}).eq('id', w.id);
-      }
-    }
-    gameState.truce_with = [...new Set([...(gameState.truce_with||[]), targetCountry])];
-    await sb.from('game_states').update({truce_with:gameState.truce_with}).eq('user_id',user.id);
-    toast("🕊️ Acordo de paz aplicado!");
-  } else if(type === 'defesa'){
-    gameState.defense_pact = [...new Set([...(gameState.defense_pact||[]), targetCountry])];
-    await sb.from('game_states').update({defense_pact:gameState.defense_pact}).eq('user_id',user.id);
-    toast("🛡️ Defesa mútua firmada!");
-  } else if(type === 'comercial'){
-    gameState.trade_deal = [...new Set([...(gameState.trade_deal||[]), targetCountry])];
-    gameState.economy += 500;
-    await sb.from('game_states').update({trade_deal:gameState.trade_deal, economy:gameState.economy}).eq('user_id',user.id);
-    toast("📜 Acordo comercial: +500 economia!");
-  } else if(type === 'militar'){
-    gameState.defense += 20;
-    await sb.from('game_states').update({defense:gameState.defense}).eq('user_id',user.id);
-    toast("⚔️ Acordo militar: +20 defesa!");
-  }
-  updateStats();
-}
-
-async function realBattle(targetCountry, targetIso){
-  if(gameState.army < 100){ toast("❌ Exército insuficiente (mín. 100)"); return; }
-  const anim = document.getElementById('battle-anim');
-  anim.classList.add('active');
-  beep(200,0.3);
-  await new Promise(r=>setTimeout(r, 2000));
-  anim.classList.remove('active');
-
-  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
-  if(!tg) { toast("❌ País alvo não encontrado"); return; }
-
-  const atk = gameState.army;
-  const def = (tg.defense || 10) + Math.floor((tg.army||0)/50);
-  if(atk > def){
-    const newT = [...new Set([...(gameState.territories||[]), targetIso])];
-    gameState.territories = newT;
-    tg.army = Math.max(0, (tg.army||0) - 200);
-    gameState.army -= Math.floor(atk*0.2);
-    await sb.from('game_states').update({territories:newT, army:gameState.army}).eq('user_id',user.id);
-    await sb.from('game_states').update({army:tg.army}).eq('country',targetCountry);
-    toast(`🏆 VITÓRIA! Território ${targetIso} conquistado!`);
-    await renderMap();
-    updateStats();
-  } else {
-    gameState.army = Math.max(0, gameState.army - Math.floor(atk*0.4));
-    await sb.from('game_states').update({army:gameState.army}).eq('user_id',user.id);
-    toast("💥 DERROTA! Seu exército recuou.");
-    updateStats();
-  }
-}
-
-setInterval(()=>{ if(gameState) processPuppets(); }, 60000);
-
-async function checkAdmin(){
-  try {
-    const {data:adm} = await sb.from('admins').select('*').eq('email', 'hiperblackmil@gmail.com');
-    if(adm && adm.length > 0 && !document.getElementById('admin-fab')){
-      const btn = document.createElement('button');
-      btn.id = 'admin-fab';
-      btn.textContent = '👑 Admin';
-      btn.style.cssText = 'position:fixed;top:10px;right:10px;z-index:999;background:#ffb300;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;color:#0a0e17;box-shadow:0 4px 16px rgba(255,179,0,.5)';
-      btn.onclick = openAdminPanel;
-      document.body.appendChild(btn);
-    }
-  } catch(e){}
-}
-
-// --- AUTO-LOGIN ---
-(async ()=>{
-  const savedNick = localStorage.getItem('geo_nick');
-  if(savedNick){
-    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
-    if(p){
-      profile = p; user = {id: p.user_id};
-      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
-      if(profile.country){ await enterGame(); }
-      else { showScreen('screen-select'); await renderCountries(); }
-    }
-  }
-  checkAdmin();
-// ============ CORREÇÕES FINAIS: paz real, acordos, ataque, fantoche, anexar ============
-
-// Paz real com as 3 opções
-async function peaceOption(opt){
-  closeModal('modal-paz');
-  const target = window._peaceTarget;
-  if(!target){ toast("❌ Nenhum alvo selecionado"); return; }
-  const {data:tg} = await sb.from('game_states').select('*').eq('country', target).single();
-  if(!tg){ toast("❌ País não encontrado"); return; }
-  if(opt === 'take'){
-    const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
-    gameState.territories = newT;
-    await sb.from('game_states').update({territories:newT}).eq('user_id',user.id);
-    await sb.from('game_states').update({territories:[]}).eq('country',target);
-    toast("🗺️ Territórios anexados!");
-    await renderMap(); updateStats();
-  } else if(opt === 'return'){
-    toast("🕊️ Territórios devolvidos!");
-  } else if(opt === 'puppet'){
-    gameState.puppets = [...new Set([...(gameState.puppets||[]), target])];
-    await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
-    await sb.from('game_states').update({controlled_by: gameState.country, puppet_tax: 0.6}).eq('country', target);
-    toast(`🎭 ${target} agora é seu Estado Fantoche (60%)!`);
-  }
-}
-
-// Acordo aplicando efeito de verdade
-async function confirmAccord(){
-  const type = document.getElementById('accord-type').value;
-  const target = accordTargetId;
-  closeModal('modal-accord');
-  if(!target){ toast("❌ Nenhum alvo"); return; }
-  await applyAccordEffects(target, type);
-  toast(`📜 Acordo ${type} firmado com ${target}!`);
-}
-
-// Diplomacia com botão de Atacar + Paz
-async function renderDiplo(){
-  const c = document.getElementById('diplo-content');
-  if(!c) return;
-  const {data:allGS} = await sb.from('game_states').select('*');
-  if(currentDiploTab === 'countries'){
-    const others = (allGS||[]).filter(g=>g.country!==profile.country);
-    c.innerHTML = others.map(g=>{
-      const co = COUNTRIES.find(x=>x.id===g.country) || {flag:'🌍',name:g.country};
-      return `<div class="diplo-item">
-        <div class="info"><div class="title">${co.flag} ${co.name}</div><div class="desc">💰${fmt(g.economy)} | 👥${fmt(g.population)} | ⚔️${fmt(g.army)}</div></div>
-        <div style="display:flex;flex-direction:column;gap:4px">
-          <button class="action-btn" onclick="openDonate('${g.country}','${co.name}')">Doar</button>
-          <button class="action-btn green" onclick="openAccord('${g.country}','${co.name}')">Acordo</button>
-          <button class="action-btn danger" onclick="realBattle('${g.country}','${g.country}')">Atacar</button>
-          <button class="action-btn" onclick="window._peaceTarget='${g.country}';openPeace()">Paz</button>
-        </div>
-      </div>`;
-    }).join('') || '<p style="color:#8aa4c8">Nenhum outro país ainda.</p>';
-    c.innerHTML += `<button class="btn-full" style="margin-top:12px" onclick="document.getElementById('modal-ally').classList.add('open')">🤝 Criar Aliança</button>`;
-    c.innerHTML += `<button class="btn-full" onclick="document.getElementById('modal-org').classList.add('open')">🏛️ Criar Organização</button>`;
-  } else if(currentDiploTab === 'alliances'){
-    c.innerHTML = (gameState.allies||[]).map(a=>`<div class="diplo-item"><div class="info"><div class="title">🤝 ${a}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma aliança.</p>';
-  } else if(currentDiploTab === 'orgs'){
-    c.innerHTML = (gameState.orgs||[]).map(o=>`<div class="diplo-item"><div class="info"><div class="title">🏛️ ${o}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma organização.</p>';
-  } else {
-    c.innerHTML = (gameState.puppets||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title">🎭 ${p}</div></div><div style="display:flex;gap:4px;flex-direction:column"><button class="action-btn green" onclick="annexPuppet('${p}')">Anexar</button><button class="action-btn danger" onclick="releasePuppet('${p}')">Libertar</button></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhum estado fantoche.</p>';
-  }
-}
-
-// Anexar terras do Fantoche
-async function annexPuppet(p){
-  const {data:tg} = await sb.from('game_states').select('*').eq('country',p).single();
-  if(!tg){ toast("❌ Fantoche não encontrado"); return; }
-  const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
-  gameState.territories = newT;
-  gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
-  await sb.from('game_states').update({territories:newT, puppets:gameState.puppets}).eq('user_id',user.id);
-  await sb.from('game_states').update({territories:[], controlled_by:null}).eq('country',p);
-  toast(`👑 ${p} anexado aos seus territórios!`);
-  await renderMap(); renderDiplo();
-}
-
-// Manter funções que existiam no meio (senão quebram)
-function advanceTroops(){
-  const anim = document.getElementById('battle-anim');
-  anim.classList.add('active');
-  beep(200,0.3);
-  setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
-}
-async function releasePuppet(p){
-  gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
-  await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
-  await sb.from('game_states').update({controlled_by: null}).eq('country', p);
-  toast("🕊️ Estado Fantoche libertado!"); renderDiplo();
-}
-
-// AUTO-LOGIN
-(async ()=>{
-  const savedNick = localStorage.getItem('geo_nick');
-  if(savedNick){
-    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
-    if(p){
-      profile = p; user = {id: p.user_id};
-      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
-      if(profile.country){ await enterGame(); }
-      else { showScreen('screen-select'); await renderCountries(); }
-    }
-  }
-  checkAdmin();
-})();
-</script>
-</body>
-</html>
