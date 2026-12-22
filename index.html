@@ -1188,6 +1188,260 @@ setInterval(async ()=>{
     }
   }
   checkAdmin();
+// ============ POPULAÇÃO DINÂMICA, CONQUISTA E LIMITE DE EXÉRCITO ============
+
+function getMaxArmy(){
+  return Math.max(100, Math.floor((gameState?.population || 0) / 15));
+}
+
+async function startGameClock(){
+  if(gameTimeInterval) clearInterval(gameTimeInterval);
+  gameTimeInterval = setInterval(async ()=>{
+    if(!gameState || gameState.eliminated) return;
+    const d = gameState.game_date || {day:10,month:12,year:1};
+    d.day++;
+    if(d.day>30){ d.day=1; d.month++; if(d.month>12){ d.month=1; d.year++; } }
+    gameState.game_date = d;
+
+    // Economia / trabalho / político
+    gameState.economy += Math.max(1, Math.floor(gameState.economy*0.002));
+    gameState.labor += Math.max(1, Math.floor(gameState.labor*0.001));
+    gameState.political += 1;
+
+    // População dinâmica
+    const terrCount = Math.max(1, (gameState.territories||[]).length);
+    const tax = gameState.tax_rate ?? 10;
+    const rev = gameState.revolt_risk || 0;
+    let rate = 0.001; // 0,1% base por minuto
+    rate += (terrCount - 1) * 0.0005; // território maior = cresce mais
+    const econPerCapita = (gameState.economy||0) / Math.max(1, (gameState.population||1)/1000000);
+    if(econPerCapita > 1) rate += 0.0005;
+    else if(econPerCapita < 0.1) rate -= 0.001;
+    if(tax > 30) rate -= (tax - 30) * 0.0002;
+    else if(tax <= 15) rate += 0.0003;
+    if(rev > 20) rate -= (rev - 20) * 0.0001;
+    rate = Math.max(-0.02, Math.min(0.02, rate));
+    const deltaPop = Math.floor((gameState.population||0) * rate);
+    gameState.population = Math.max(0, (gameState.population||0) + deltaPop);
+
+    applyDate(); updateStats();
+    await sb.from('game_states').update({
+      game_date:d,
+      economy:gameState.economy,
+      labor:gameState.labor,
+      political:gameState.political,
+      population:gameState.population
+    }).eq('user_id',user.id);
+  }, 60000);
+}
+
+function updateStats(){
+  if(!gameState) return;
+  document.getElementById('st-econ').textContent = fmt(gameState.economy);
+  document.getElementById('st-pop').textContent = fmt(gameState.population);
+  document.getElementById('st-labor').textContent = fmt(gameState.labor);
+  document.getElementById('st-pol').textContent = fmt(gameState.political);
+  document.getElementById('st-army').textContent = fmt(gameState.army);
+  const maxA = getMaxArmy();
+  const el = document.getElementById('st-army');
+  if(el) el.title = `Máx: ${fmt(maxA)} (pop/15)`;
+}
+
+async function recruit(id){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  const u = UNITS.find(x=>x.id===id);
+  if(!u) return;
+  const techLvl = gameState.tech_level?.[u.id]||0;
+  if(u.tech > techLvl){ toast("🔒 Tecnologia bloqueada"); return; }
+  if(gameState.economy < u.cost){ toast("❌ Sem economia"); return; }
+  const maxA = getMaxArmy();
+  if((gameState.army||0) + 10 > maxA){
+    toast(`❌ Limite do exército atingido (${fmt(maxA)})`);
+    return;
+  }
+  gameState.economy -= u.cost; gameState.army += 10;
+  await sb.from('game_states').update({economy:gameState.economy,army:gameState.army}).eq('user_id',user.id);
+  toast(`✅ ${u.name} recrutado! (${fmt(gameState.army)}/${fmt(maxA)})`);
+  updateStats(); renderArmy();
+}
+
+async function build(id){
+  const b = BUILDINGS.find(x=>x.id===id);
+  if(!b || gameState.economy < b.cost){ toast("❌ Economia insuficiente"); return; }
+  const maxA = getMaxArmy();
+  gameState.economy -= b.cost;
+  gameState.buildings[id] = (gameState.buildings[id]||0)+1;
+  if(id==='capital'){ gameState.political += 2; }
+  if(id==='factory'){ gameState.labor += 50; }
+  if(id==='barracks'){
+    gameState.defense += 5;
+    if((gameState.army||0) < maxA){
+      gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+    } else {
+      toast("⚠️ Exército já está no limite máximo");
+    }
+  }
+  if(id==='fortress'){ gameState.defense += 10; }
+  if(id==='bank'){ gameState.economy += 100; }
+  await sb.from('game_states').update({economy:gameState.economy,labor:gameState.labor,political:gameState.political,defense:gameState.defense,army:gameState.army,buildings:gameState.buildings}).eq('user_id',user.id);
+  toast(`✅ ${b.name} construído!`); updateStats(); renderBuildContent();
+}
+
+async function createBattalion(){
+  if(gameState.economy < 100){ toast("❌ Precisa de 100 de economia"); return; }
+  if((gameState.army||0) < 50){ toast("❌ Precisa de 50 de exército disponível"); return; }
+  const maxA = getMaxArmy();
+  if((gameState.army||0) > maxA){ toast("❌ Exército acima do limite"); return; }
+  gameState.economy -= 100;
+  gameState.army -= 50;
+  const bats = gameState.battalions||[];
+  bats.push({name:`Batalhão ${bats.length+1}`, soldiers:50, tanks:5});
+  gameState.battalions = bats;
+  await sb.from('game_states').update({economy:gameState.economy, army:gameState.army, battalions:bats}).eq('user_id',user.id);
+  toast("✅ Batalhão criado! (50 soldados movidos para o batalhão)");
+  updateStats(); renderArmy();
+}
+
+async function onMapClick(iso){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado do jogo"); return; }
+  if(battleInProgress){ toast("⏳ Batalha em andamento..."); return; }
+  if(selectedBattalion === null){ toast("🌍 Território: "+iso); return; }
+  const bat = (gameState.battalions||[])[selectedBattalion];
+  if(!bat){ toast("❌ Batalhão inválido"); return; }
+
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
+
+  if(!owner){
+    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const gainedPop = Math.floor(tCo.pop * 0.85);
+    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    gameState.population = (gameState.population||0) + gainedPop;
+    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id',user.id);
+    selectedBattalion=null; await renderMap(); updateStats();
+    toast(`🗺️ Território livre anexado! +${fmt(gainedPop)} habitantes`);
+    return;
+  }
+  if(owner.country===profile.country){ toast("🏠 Esse território já é seu"); return; }
+  if(owner.eliminated){ toast("🏴 País já foi eliminado"); return; }
+
+  const ally = isAlly(owner.country);
+  const war = isAtWar(owner.country);
+
+  if(ally && !war){
+    toast("🤝 Aliado — passagem livre sem dano");
+    selectedBattalion = null; renderArmy(); return;
+  }
+
+  if(!war && !ally){
+    battleInProgress = true;
+    bat.soldiers = Math.max(0, bat.soldiers - 15);
+    bat.tanks = Math.max(0, bat.tanks - 2);
+    gameState.battalions[selectedBattalion] = bat;
+    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
+    toast("⚠️ Sem guerra declarada: tropa passou e tomou dano de atrito!");
+    battleInProgress = false;
+    selectedBattalion = null; renderArmy(); return;
+  }
+
+  battleInProgress = true;
+  const power = bat.soldiers*2 + bat.tanks*10;
+  const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
+  const win = power > def;
+  const totalSteps = 10;
+
+  const paths = Array.from(document.querySelectorAll(`path[data-iso="${iso}"]`));
+  if(paths.length === 0){ toast("❌ Território não encontrado no mapa"); battleInProgress=false; return; }
+
+  beep(200, 0.3);
+  for(let step = 0; step <= totalSteps; step++){
+    const progress = step / totalSteps;
+    paths.forEach(p => {
+      if(win){
+        if(progress < 0.5) p.style.fill = mixColor("#ff5252", "#ffb300", progress*2);
+        else p.style.fill = mixColor("#ffb300", "#00c853", (progress-0.5)*2);
+      } else {
+        if(progress < 0.5) p.style.fill = mixColor("#2a4a6a", "#ff5252", progress*2);
+        else p.style.fill = mixColor("#ff5252", "#2a4a6a", (progress-0.5)*2);
+      }
+      p.style.transition = 'fill 0.2s';
+    });
+    await new Promise(r => setTimeout(r, 250));
+  }
+
+  if(win){
+    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const gainedPop = Math.floor(tCo.pop * 0.85);
+    const lostPop = Math.floor(tCo.pop); // perdedor perde o valor cheio do território (ou ganho? vamos usar cheio)
+    owner.territories = (owner.territories||[]).filter(t=>t!==iso);
+    owner.population = Math.max(0, (owner.population||0) - lostPop);
+    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    gameState.population = (gameState.population||0) + gainedPop;
+    owner.army = Math.max(0,(owner.army||0)-100);
+    await sb.from('game_states').update({territories:owner.territories, population:owner.population, army:owner.army}).eq('country', owner.country);
+    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id', user.id);
+
+    if((owner.territories||[]).length === 0){
+      await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
+      toast(`🏴 ${owner.country} foi TOTALMENTE DOMINADO e saiu do jogo!`);
+      await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado e saiu do jogo!`});
+    } else {
+      toast(`🏆 VITÓRIA! ${iso} conquistado! +${fmt(gainedPop)} habitantes`);
+    }
+    await renderMap(); updateStats();
+  } else {
+    bat.soldiers = Math.max(0, bat.soldiers-30);
+    bat.tanks = Math.max(0, bat.tanks-3);
+    gameState.battalions[selectedBattalion] = bat;
+    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
+    toast("💥 Derrota! Batalhão recuou.");
+  }
+
+  selectedBattalion = null;
+  battleInProgress = false;
+  await renderMap();
+  renderArmy();
+}
+
+async function peaceOption(opt){
+  closeModal('modal-paz');
+  const target = window._peaceTarget;
+  if(!target){ toast("❌ Nenhum alvo selecionado"); return; }
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',target).single();
+  if(!tg){ toast("❌ País não encontrado"); return; }
+  if(opt==='take'){
+    const gainedPop = Math.floor((tg.population||0) * 0.85);
+    const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
+    gameState.territories = newT;
+    gameState.population = (gameState.population||0) + gainedPop;
+    await sb.from('game_states').update({territories:newT, population:gameState.population}).eq('user_id',user.id);
+    await sb.from('game_states').update({territories:[], population:0, eliminated:true}).eq('country',target);
+    toast(`🏴 ${target} foi eliminado! +${fmt(gainedPop)} habitantes`);
+    await renderMap(); updateStats();
+  } else if(opt==='return'){
+    toast("🕊️ Territórios devolvidos!");
+  } else if(opt==='puppet'){
+    gameState.puppets = [...new Set([...(gameState.puppets||[]), target])];
+    await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
+    await sb.from('game_states').update({controlled_by:gameState.country, puppet_tax:0.6}).eq('country',target);
+    toast(`🎭 ${target} agora é seu Estado Fantoche (60%)!`);
+  }
+}
+
+// Garante que os listeners antigos não fiquem duplicados
+// AUTO-LOGIN
+(async ()=>{
+  const savedNick = localStorage.getItem('geo_nick');
+  if(savedNick){
+    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
+    if(p){
+      profile = p; user = {id: p.user_id};
+      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
+    }
+  }
+  checkAdmin();
 })();
 </script>
 </body>
