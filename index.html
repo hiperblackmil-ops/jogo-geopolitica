@@ -984,6 +984,112 @@ async function checkAdmin(){
     }
   }
   checkAdmin();
+// ============ CORREÇÕES FINAIS: paz real, acordos, ataque, fantoche, anexar ============
+
+// Paz real com as 3 opções
+async function peaceOption(opt){
+  closeModal('modal-paz');
+  const target = window._peaceTarget;
+  if(!target){ toast("❌ Nenhum alvo selecionado"); return; }
+  const {data:tg} = await sb.from('game_states').select('*').eq('country', target).single();
+  if(!tg){ toast("❌ País não encontrado"); return; }
+  if(opt === 'take'){
+    const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
+    gameState.territories = newT;
+    await sb.from('game_states').update({territories:newT}).eq('user_id',user.id);
+    await sb.from('game_states').update({territories:[]}).eq('country',target);
+    toast("🗺️ Territórios anexados!");
+    await renderMap(); updateStats();
+  } else if(opt === 'return'){
+    toast("🕊️ Territórios devolvidos!");
+  } else if(opt === 'puppet'){
+    gameState.puppets = [...new Set([...(gameState.puppets||[]), target])];
+    await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
+    await sb.from('game_states').update({controlled_by: gameState.country, puppet_tax: 0.6}).eq('country', target);
+    toast(`🎭 ${target} agora é seu Estado Fantoche (60%)!`);
+  }
+}
+
+// Acordo aplicando efeito de verdade
+async function confirmAccord(){
+  const type = document.getElementById('accord-type').value;
+  const target = accordTargetId;
+  closeModal('modal-accord');
+  if(!target){ toast("❌ Nenhum alvo"); return; }
+  await applyAccordEffects(target, type);
+  toast(`📜 Acordo ${type} firmado com ${target}!`);
+}
+
+// Diplomacia com botão de Atacar + Paz
+async function renderDiplo(){
+  const c = document.getElementById('diplo-content');
+  if(!c) return;
+  const {data:allGS} = await sb.from('game_states').select('*');
+  if(currentDiploTab === 'countries'){
+    const others = (allGS||[]).filter(g=>g.country!==profile.country);
+    c.innerHTML = others.map(g=>{
+      const co = COUNTRIES.find(x=>x.id===g.country) || {flag:'🌍',name:g.country};
+      return `<div class="diplo-item">
+        <div class="info"><div class="title">${co.flag} ${co.name}</div><div class="desc">💰${fmt(g.economy)} | 👥${fmt(g.population)} | ⚔️${fmt(g.army)}</div></div>
+        <div style="display:flex;flex-direction:column;gap:4px">
+          <button class="action-btn" onclick="openDonate('${g.country}','${co.name}')">Doar</button>
+          <button class="action-btn green" onclick="openAccord('${g.country}','${co.name}')">Acordo</button>
+          <button class="action-btn danger" onclick="realBattle('${g.country}','${g.country}')">Atacar</button>
+          <button class="action-btn" onclick="window._peaceTarget='${g.country}';openPeace()">Paz</button>
+        </div>
+      </div>`;
+    }).join('') || '<p style="color:#8aa4c8">Nenhum outro país ainda.</p>';
+    c.innerHTML += `<button class="btn-full" style="margin-top:12px" onclick="document.getElementById('modal-ally').classList.add('open')">🤝 Criar Aliança</button>`;
+    c.innerHTML += `<button class="btn-full" onclick="document.getElementById('modal-org').classList.add('open')">🏛️ Criar Organização</button>`;
+  } else if(currentDiploTab === 'alliances'){
+    c.innerHTML = (gameState.allies||[]).map(a=>`<div class="diplo-item"><div class="info"><div class="title">🤝 ${a}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma aliança.</p>';
+  } else if(currentDiploTab === 'orgs'){
+    c.innerHTML = (gameState.orgs||[]).map(o=>`<div class="diplo-item"><div class="info"><div class="title">🏛️ ${o}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma organização.</p>';
+  } else {
+    c.innerHTML = (gameState.puppets||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title">🎭 ${p}</div></div><div style="display:flex;gap:4px;flex-direction:column"><button class="action-btn green" onclick="annexPuppet('${p}')">Anexar</button><button class="action-btn danger" onclick="releasePuppet('${p}')">Libertar</button></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhum estado fantoche.</p>';
+  }
+}
+
+// Anexar terras do Fantoche
+async function annexPuppet(p){
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',p).single();
+  if(!tg){ toast("❌ Fantoche não encontrado"); return; }
+  const newT = [...new Set([...(gameState.territories||[]), ...(tg.territories||[])])];
+  gameState.territories = newT;
+  gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
+  await sb.from('game_states').update({territories:newT, puppets:gameState.puppets}).eq('user_id',user.id);
+  await sb.from('game_states').update({territories:[], controlled_by:null}).eq('country',p);
+  toast(`👑 ${p} anexado aos seus territórios!`);
+  await renderMap(); renderDiplo();
+}
+
+// Manter funções que existiam no meio (senão quebram)
+function advanceTroops(){
+  const anim = document.getElementById('battle-anim');
+  anim.classList.add('active');
+  beep(200,0.3);
+  setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
+}
+async function releasePuppet(p){
+  gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
+  await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
+  await sb.from('game_states').update({controlled_by: null}).eq('country', p);
+  toast("🕊️ Estado Fantoche libertado!"); renderDiplo();
+}
+
+// AUTO-LOGIN
+(async ()=>{
+  const savedNick = localStorage.getItem('geo_nick');
+  if(savedNick){
+    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
+    if(p){
+      profile = p; user = {id: p.user_id};
+      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
+    }
+  }
+  checkAdmin();
 })();
 </script>
 </body>
