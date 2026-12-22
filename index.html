@@ -1018,6 +1018,106 @@ onMapClick = async function(iso){
     }
   }
   checkAdmin();
+// ============ MOEDAS, RANK ECONÔMICO, MANUTENÇÃO ============
+
+// Moeda de cada país (vida real) e valor relativo ao Dólar (1.0 = base)
+const CURRENCIES = {
+  BRA: {name:"Real", symbol:"R$", rate:0.2},
+  USA: {name:"Dólar", symbol:"$", rate:1.0},
+  CHN: {name:"Yuan", symbol:"¥", rate:0.14},
+  RUS: {name:"Rublo", symbol:"₽", rate:0.011},
+  IND: {name:"Rupia", symbol:"₹", rate:0.012},
+  JPN: {name:"Iene", symbol:"¥", rate:0.0067},
+  GBR: {name:"Libra Esterlina", symbol:"£", rate:1.27},
+  CAN: {name:"Dólar Canadense", symbol:"C$", rate:0.73},
+  AUS: {name:"Dólar Australiano", symbol:"A$", rate:0.66},
+  MEX: {name:"Peso Mexicano", symbol:"$", rate:0.058},
+  ARG: {name:"Peso Argentino", symbol:"$", rate:0.001},
+  ZAF: {name:"Rand", symbol:"R", rate:0.053},
+  EGY: {name:"Libra Egípcia", symbol:"E£", rate:0.021},
+  SAU: {name:"Riyal", symbol:"﷼", rate:0.27},
+  TUR: {name:"Lira Turca", symbol:"₺", rate:0.03},
+  KOR: {name:"Won", symbol:"₩", rate:0.00075},
+  // Países europeus que usam Euro — usando moeda fictícia do jogo
+  DEU: {name:"Marco Europeu (fictício)", symbol:"€M", rate:1.10},
+  FRA: {name:"Franco Europeu (fictício)", symbol:"€F", rate:1.05},
+  ITA: {name:"Lira Europeia (fictícia)", symbol:"€L", rate:1.02},
+  ESP: {name:"Peseta Europeia (fictícia)", symbol:"€P", rate:1.00}
+};
+
+// Custo de manutenção por unidade do exército por minuto
+function armyMaintenance(){
+  // Exército base + batalhões
+  let cost = Math.floor(gameState.army * 0.05);
+  (gameState.battalions||[]).forEach(b=>{ cost += b.soldiers*0.1 + b.tanks*1.0; });
+  return cost;
+}
+
+// Renda passiva das construções por minuto
+function buildingIncome(){
+  const b = gameState.buildings || {};
+  return (b.capital||0)*5 + (b.factory||0)*8 + (b.bank||0)*15 + (b.port||0)*6 + (b.airport||0)*4;
+}
+
+// Aplica renda e manutenção a cada minuto
+setInterval(async ()=>{
+  if(!gameState || !user) return;
+  const income = buildingIncome();
+  const maint = armyMaintenance();
+  const net = income - maint;
+  gameState.economy = Math.max(0, gameState.economy + net);
+  await sb.from('game_states').update({economy:gameState.economy}).eq('user_id', user.id);
+  if(net < 0) toast(`⚠️ Manutenção do exército: -${Math.abs(net)} 💰/min`);
+  updateStats();
+}, 60000);
+
+// Mostra moeda e rank na barra superior
+async function showCurrencyRank(){
+  if(!gameState) return;
+  const cur = CURRENCIES[profile.country] || {name:"Dólar", symbol:"$", rate:1};
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const sorted = (allGS||[]).sort((a,b)=>(b.economy||0)-(a.economy||0));
+  const rank = sorted.findIndex(g=>g.country===profile.country) + 1;
+  const total = sorted.length;
+  const valInDollar = Math.floor((gameState.economy||0) * cur.rate);
+  toast(`${cur.symbol} ${cur.name} — Valor: ${valInDollar} USD | Rank econômico: #${rank} de ${total}`);
+}
+
+// Adiciona botão da moeda/rank na barra superior (uma vez)
+(function addCurrencyButton(){
+  const bar = document.querySelector('.topbar');
+  if(!bar || document.getElementById('currency-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'currency-btn';
+  btn.className = 'stat';
+  btn.style.cursor = 'pointer';
+  btn.innerHTML = '<span class="label">🪙 Moeda</span><span class="value" id="st-currency">-</span>';
+  btn.onclick = showCurrencyRank;
+  bar.appendChild(btn);
+  // Atualiza o símbolo da moeda quando o jogo carrega
+  const updateCur = setInterval(()=>{
+    if(profile && CURRENCIES[profile.country]){
+      const c = CURRENCIES[profile.country];
+      const el = document.getElementById('st-currency');
+      if(el) el.textContent = c.symbol;
+      clearInterval(updateCur);
+    }
+  }, 1000);
+})();
+
+// AUTO-LOGIN (mantém o final do arquivo)
+(async ()=>{
+  const savedNick = localStorage.getItem('geo_nick');
+  if(savedNick){
+    const {data:p} = await sb.from('players').select('*').eq('nick', savedNick).single();
+    if(p){
+      profile = p; user = {id: p.user_id};
+      await sb.from('players').update({online:true}).eq('user_id', p.user_id);
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
+    }
+  }
+  checkAdmin();
 })();
 </script>
 </body>
