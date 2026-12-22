@@ -836,9 +836,142 @@ async function showOnline(){
   const list = document.getElementById('online-list');
   list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick || 'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
   document.getElementById('modal-online').classList.add('open');
+// ============ BLOCO NOVO: ADMIN, TERRAS, FANTOCHE 60%, ACORDOS REAIS ============
+
+async function openAdminPanel(){
+  const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
+  const {data:allP} = await sb.from('players').select('*');
+  const list = (reqs||[]).map(r=>`<div class="diplo-item"><div class="info"><div class="title">${r.nick}</div><div class="desc">${r.email}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="approveReq(${r.id})">✓</button><button class="action-btn danger" onclick="denyReq(${r.id})">✕</button></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
+  const playersList = (allP||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'?'}</div><div class="desc">${p.email} — ${p.country||'sem país'}</div></div></div>`).join('');
+  showModal('modal-admin', `<h3>👑 Painel Admin</h3><p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">Pedidos pendentes:</p>${list}<p style="color:#8aa4c8;font-size:.8em;margin:12px 0 8px">Todos os jogadores:</p>${playersList}`);
+}
+async function approveReq(id){
+  await sb.from('pending_requests').update({status:'approved'}).eq('id',id);
+  toast("✅ Aprovado!"); openAdminPanel();
+}
+async function denyReq(id){
+  await sb.from('pending_requests').update({status:'denied'}).eq('id',id);
+  toast("❌ Negado!"); openAdminPanel();
+}
+function showModal(id, html){
+  let m = document.getElementById(id);
+  if(!m){ m = document.createElement('div'); m.id = id; m.className = 'modal'; m.innerHTML = '<div class="modal-box" id="'+id+'-box"></div>'; document.body.appendChild(m); }
+  document.getElementById(id+'-box').innerHTML = html + '<button class="btn-ghost" style="margin-top:10px" onclick="document.getElementById(\''+id+'\').classList.remove(\'open\')">Fechar</button>';
+  m.classList.add('open');
 }
 
-// ============ AUTO-LOGIN ============
+async function donateLand(targetCountry, iso){
+  if(!gameState.territories.includes(iso)){ toast("❌ Você não possui esse território"); return; }
+  gameState.territories = gameState.territories.filter(t=>t!==iso);
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
+  if(tg){
+    const nt = [...(tg.territories||[]), iso];
+    await sb.from('game_states').update({territories:nt}).eq('country',targetCountry);
+  }
+  await sb.from('game_states').update({territories:gameState.territories}).eq('user_id',user.id);
+  toast(`🗺️ Território ${iso} doado para ${targetCountry}!`);
+  await renderMap();
+}
+
+async function processPuppets(){
+  if(!gameState.puppets || gameState.puppets.length===0) return;
+  const {data:allGS} = await sb.from('game_states').select('*');
+  for(const puppetCountry of gameState.puppets){
+    const pg = (allGS||[]).find(g=>g.country===puppetCountry);
+    if(pg && pg.controlled_by === gameState.country){
+      const transferEco = Math.floor((pg.economy||0) * 0.6);
+      const transferLab = Math.floor((pg.labor||0) * 0.6);
+      if(transferEco > 0 || transferLab > 0){
+        pg.economy -= transferEco;
+        pg.labor -= transferLab;
+        await sb.from('game_states').update({economy:pg.economy, labor:pg.labor}).eq('country',puppetCountry);
+        gameState.economy += transferEco;
+        gameState.labor += transferLab;
+      }
+    }
+  }
+  await sb.from('game_states').update({economy:gameState.economy, labor:gameState.labor}).eq('user_id',user.id);
+  updateStats();
+}
+
+async function applyAccordEffects(targetCountry, type){
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
+  if(!tg) return;
+  if(type === 'paz'){
+    const {data:wars} = await sb.from('wars').select('*');
+    for(const w of (wars||[])){
+      if(w.attacker===gameState.country || w.defender===gameState.country){
+        await sb.from('wars').update({status:'peace'}).eq('id', w.id);
+      }
+    }
+    gameState.truce_with = [...new Set([...(gameState.truce_with||[]), targetCountry])];
+    await sb.from('game_states').update({truce_with:gameState.truce_with}).eq('user_id',user.id);
+    toast("🕊️ Acordo de paz aplicado!");
+  } else if(type === 'defesa'){
+    gameState.defense_pact = [...new Set([...(gameState.defense_pact||[]), targetCountry])];
+    await sb.from('game_states').update({defense_pact:gameState.defense_pact}).eq('user_id',user.id);
+    toast("🛡️ Defesa mútua firmada!");
+  } else if(type === 'comercial'){
+    gameState.trade_deal = [...new Set([...(gameState.trade_deal||[]), targetCountry])];
+    gameState.economy += 500;
+    await sb.from('game_states').update({trade_deal:gameState.trade_deal, economy:gameState.economy}).eq('user_id',user.id);
+    toast("📜 Acordo comercial: +500 economia!");
+  } else if(type === 'militar'){
+    gameState.defense += 20;
+    await sb.from('game_states').update({defense:gameState.defense}).eq('user_id',user.id);
+    toast("⚔️ Acordo militar: +20 defesa!");
+  }
+  updateStats();
+}
+
+async function realBattle(targetCountry, targetIso){
+  if(gameState.army < 100){ toast("❌ Exército insuficiente (mín. 100)"); return; }
+  const anim = document.getElementById('battle-anim');
+  anim.classList.add('active');
+  beep(200,0.3);
+  await new Promise(r=>setTimeout(r, 2000));
+  anim.classList.remove('active');
+
+  const {data:tg} = await sb.from('game_states').select('*').eq('country',targetCountry).single();
+  if(!tg) { toast("❌ País alvo não encontrado"); return; }
+
+  const atk = gameState.army;
+  const def = (tg.defense || 10) + Math.floor((tg.army||0)/50);
+  if(atk > def){
+    const newT = [...new Set([...(gameState.territories||[]), targetIso])];
+    gameState.territories = newT;
+    tg.army = Math.max(0, (tg.army||0) - 200);
+    gameState.army -= Math.floor(atk*0.2);
+    await sb.from('game_states').update({territories:newT, army:gameState.army}).eq('user_id',user.id);
+    await sb.from('game_states').update({army:tg.army}).eq('country',targetCountry);
+    toast(`🏆 VITÓRIA! Território ${targetIso} conquistado!`);
+    await renderMap();
+    updateStats();
+  } else {
+    gameState.army = Math.max(0, gameState.army - Math.floor(atk*0.4));
+    await sb.from('game_states').update({army:gameState.army}).eq('user_id',user.id);
+    toast("💥 DERROTA! Seu exército recuou.");
+    updateStats();
+  }
+}
+
+setInterval(()=>{ if(gameState) processPuppets(); }, 60000);
+
+async function checkAdmin(){
+  try {
+    const {data:adm} = await sb.from('admins').select('*').eq('email', 'hiperblackmil@gmail.com');
+    if(adm && adm.length > 0 && !document.getElementById('admin-fab')){
+      const btn = document.createElement('button');
+      btn.id = 'admin-fab';
+      btn.textContent = '👑 Admin';
+      btn.style.cssText = 'position:fixed;top:10px;right:10px;z-index:999;background:#ffb300;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;color:#0a0e17;box-shadow:0 4px 16px rgba(255,179,0,.5)';
+      btn.onclick = openAdminPanel;
+      document.body.appendChild(btn);
+    }
+  } catch(e){}
+}
+
+// --- AUTO-LOGIN ---
 (async ()=>{
   const savedNick = localStorage.getItem('geo_nick');
   if(savedNick){
@@ -846,10 +979,11 @@ async function showOnline(){
     if(p){
       profile = p; user = {id: p.user_id};
       await sb.from('players').update({online:true}).eq('user_id', p.user_id);
-      if(profile.country){ await enterGame(); return; }
-      else { showScreen('screen-select'); await renderCountries(); return; }
+      if(profile.country){ await enterGame(); }
+      else { showScreen('screen-select'); await renderCountries(); }
     }
   }
+  checkAdmin();
 })();
 </script>
 </body>
