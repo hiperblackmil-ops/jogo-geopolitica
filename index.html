@@ -26,7 +26,6 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:#0a0e17;color:#e8eef
 input,select{width:100%;padding:14px;margin-bottom:12px;background:#0a0e17;border:1px solid #1e2d45;border-radius:10px;color:#e8eef7;font-size:1em}
 input:focus,select:focus{outline:none;border-color:#4facfe}
 .btn-full{width:100%;padding:14px;background:linear-gradient(135deg,#4facfe,#00f2fe);color:#0a0e17;border:none;border-radius:10px;font-size:1em;font-weight:700;cursor:pointer;margin-bottom:10px}
-.btn-green{width:100%;padding:16px;background:linear-gradient(135deg,#00c853,#00e676);color:#0a0e17;border:none;border-radius:12px;font-size:1.1em;font-weight:800;cursor:pointer;margin-bottom:10px;box-shadow:0 6px 24px rgba(0,200,83,.4)}
 .btn-ghost{width:100%;padding:12px;background:transparent;color:#4facfe;border:1px solid #2a4a6a;border-radius:10px;font-size:.9em;cursor:pointer}
 .auth-msg{color:#ff6b6b;font-size:.85em;margin-top:10px;text-align:center;min-height:20px}
 .auth-ok{color:#00c853}
@@ -57,6 +56,8 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .map-country{stroke:#0a0e17;stroke-width:.5;cursor:pointer;transition:filter .15s,stroke .2s}
 .map-country:hover{filter:brightness(1.45)}
 .map-country.base{stroke:#ffb300;stroke-width:2.5;stroke-dasharray:4,3;filter:drop-shadow(0 0 4px #ffb300)}
+.map-country.marching{stroke:#ff5252;stroke-width:2.5;stroke-dasharray:6,4;animation:march 1s linear infinite}
+@keyframes march{0%{stroke-dashoffset:0}100%{stroke-dashoffset:20}}
 #zoom-controls{position:absolute;bottom:16px;right:16px;display:flex;flex-direction:column;gap:8px;z-index:30}
 #zoom-controls button{width:42px;height:42px;border-radius:50%;background:#1e2d45;color:#4facfe;border:1px solid #4facfe;font-size:1.3em;font-weight:700;cursor:pointer;box-shadow:0 4px 12px rgba(0,0,0,.5)}
 .bottom-nav{display:flex;background:#121a2a;border-top:1px solid #1e2d45;flex-shrink:0}
@@ -82,11 +83,6 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .modal-box h3{color:#4facfe;margin-bottom:12px}
 .toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#1e2d45;color:#e8eef7;padding:10px 20px;border-radius:20px;font-size:.85em;z-index:200;opacity:0;transition:opacity .3s;pointer-events:none;border:1px solid #4facfe}
 .toast.show{opacity:1}
-.battle-anim{position:fixed;inset:0;z-index:150;pointer-events:none;display:none;align-items:center;justify-content:center;background:rgba(255,0,0,.15)}
-.battle-anim.active{display:flex;animation:pulse .4s infinite alternate}
-@keyframes pulse{from{background:rgba(255,0,0,.1)}to{background:rgba(255,80,0,.35)}}
-.battle-text{font-size:2.5em;font-weight:900;color:#ff5252;text-shadow:0 0 20px #ff0000;animation:shake .2s infinite}
-@keyframes shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-3px,2px)}75%{transform:translate(3px,-2px)}}
 .turn-bar{background:#1a2a4a;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font-size:.75em;border-bottom:1px solid #4facfe}
 .turn-timer{color:#ffb74d;font-weight:700}
 .tab-row{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
@@ -100,6 +96,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 .chat-msg .when{color:#556;font-size:.7em;float:right}
 .chat-msg .txt{color:#e8eef7;margin-top:2px;word-break:break-word}
 .eliminated-banner{position:absolute;top:0;left:0;right:0;background:#b71c1c;color:#fff;padding:8px;text-align:center;font-weight:700;z-index:60;font-size:.85em}
+.march-list{max-height:65vh;overflow-y:auto}
 </style>
 </head>
 <body>
@@ -110,11 +107,11 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
   <p class="tagline">Domine nações. Construa impérios. Conquiste o mundo.</p>
   <div class="feature-list">
     <div class="feature"><span class="ico">🗺️</span> Mapa-múndi colorido com zoom e dominação gradual</div>
-    <div class="feature"><span class="ico">⚔️</span> Exércitos, batalhões, guerras e passagem com dano</div>
+    <div class="feature"><span class="ico">🕐</span> Tropas viajam pelo mapa — distância afeta o tempo</div>
+    <div class="feature"><span class="ico">💹</span> Comércio de minérios, grãos e veículos com preço livre</div>
+    <div class="feature"><span class="ico">🏭</span> Produção automática (fazenda, mina e fábrica)</div>
     <div class="feature"><span class="ico">🏗️</span> Bases militares, investimentos e dívida nacional</div>
-    <div class="feature"><span class="ico">💰</span> Economia realista, moedas próprias e bancos</div>
-    <div class="feature"><span class="ico">💬</span> Chat ao vivo entre jogadores do mundo</div>
-    <div class="feature"><span class="ico">👑</span> Títulos, ranking mundial e eliminação de países</div>
+    <div class="feature"><span class="ico">💬</span> Chat ao vivo e ranking mundial de nações</div>
   </div>
   <button class="btn-primary" onclick="goAuth()">JOGAR</button>
 </div>
@@ -152,7 +149,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
     <button class="action-btn green" style="padding:4px 10px;font-size:.75em" onclick="confirmTurn()">✓ Confirmar</button>
   </div>
   <div class="topbar">
-    <div class="stat"><span class="label">💰 Economia</span><span class="value" id="st-econ">0</span></div>
+    <div class="stat" onclick="showDebtInfo()" style="cursor:pointer"><span class="label">💰 Economia</span><span class="value" id="st-econ">0</span></div>
     <div class="stat"><span class="label">👥 População</span><span class="value" id="st-pop">0</span></div>
     <div class="stat"><span class="label">🔨 Mão de obra</span><span class="value" id="st-labor">0</span></div>
     <div class="stat"><span class="label">🏛️ Poder Pol.</span><span class="value" id="st-pol">0</span></div>
@@ -172,13 +169,13 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 
     <div id="panel-army" class="panel">
       <div class="panel-header"><h3>⚔️ Exército</h3><button class="close-btn" onclick="closePanel('panel-army')">✕</button></div>
-      <div class="tab-row"><div class="tab active" onclick="armyTab('units',this)">Unidades</div><div class="tab" onclick="armyTab('battalions',this)">Batalhões</div><div class="tab" onclick="armyTab('tech',this)">Tecnologia</div><div class="tab" onclick="armyTab('war',this)">Guerra</div></div>
+      <div class="tab-row"><div class="tab active" onclick="armyTab('units',this)">Unidades</div><div class="tab" onclick="armyTab('battalions',this)">Batalhões</div><div class="tab" onclick="armyTab('tech',this)">Tecnologia</div><div class="tab" onclick="armyTab('war',this)">Guerra</div><div class="tab" onclick="armyTab('march',this)">Marcha</div></div>
       <div id="army-content"></div>
     </div>
 
     <div id="panel-diplo" class="panel">
       <div class="panel-header"><h3>🤝 Diplomacia</h3><button class="close-btn" onclick="closePanel('panel-diplo')">✕</button></div>
-      <div class="tab-row"><div class="tab active" onclick="diploTab('countries',this)">Países</div><div class="tab" onclick="diploTab('alliances',this)">Alianças</div><div class="tab" onclick="diploTab('orgs',this)">Organizações</div><div class="tab" onclick="diploTab('puppets',this)">Fantoches</div></div>
+      <div class="tab-row"><div class="tab active" onclick="diploTab('countries',this)">Países</div><div class="tab" onclick="diploTab('alliances',this)">Alianças</div><div class="tab" onclick="diploTab('orgs',this)">Organizações</div><div class="tab" onclick="diploTab('puppets',this)">Fantoches</div><div class="tab" onclick="diploTab('inventory',this)">Estoque</div></div>
       <div id="diplo-content"></div>
     </div>
 
@@ -215,7 +212,7 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 
 <div class="modal" id="modal-paz"><div class="modal-box"><h3>🕊️ Pedido de Paz</h3><p style="color:#8aa4c8;font-size:.85em;margin-bottom:14px">Escolha o que fazer:</p><button class="btn-full" onclick="peaceOption('take')">Tomar todo o território</button><button class="btn-full" onclick="peaceOption('return')">Devolver território</button><button class="btn-full" style="background:linear-gradient(135deg,#ff5252,#ff1744);color:#fff" onclick="peaceOption('puppet')">Tornar Estado Fantoche</button><button class="btn-ghost" onclick="closeModal('modal-paz')">Cancelar</button></div></div>
 
-<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras (território específico)</option></select><input id="donate-land-iso" placeholder="Sigla do território (ex: ARG, CHL)" style="display:none"><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
+<div class="modal" id="modal-donate"><div class="modal-box"><h3>💸 Doar para <span id="donate-target"></span></h3><input id="donate-amount" type="number" placeholder="Quantidade"><select id="donate-type"><option value="money">💰 Dinheiro</option><option value="labor">🔨 Mão de obra</option><option value="political">🏛️ Poder Político</option><option value="land">🗺️ Terras</option></select><input id="donate-land-iso" placeholder="Sigla do território (ex: ARG)" style="display:none"><button class="btn-full" onclick="confirmDonate()">Confirmar Doação</button><button class="btn-ghost" onclick="closeModal('modal-donate')">Cancelar</button></div></div>
 
 <div class="modal" id="modal-ally"><div class="modal-box"><h3>🤝 Criar Aliança</h3><input id="ally-name" placeholder="Nome"><input id="ally-sigla" placeholder="Sigla"><input id="ally-desc" placeholder="Descrição"><select id="ally-type"><option value="militar">Militar</option><option value="economica">Econômica</option><option value="comercial">Comercial</option><option value="geral">Geral</option></select><button class="btn-full" onclick="confirmAlly()">Criar</button><button class="btn-ghost" onclick="closeModal('modal-ally')">Cancelar</button></div></div>
 
@@ -226,33 +223,32 @@ input:focus,select:focus{outline:none;border-color:#4facfe}
 <div class="modal" id="modal-online"><div class="modal-box"><h3>👥 Jogadores</h3><div id="online-list"></div><button class="btn-ghost" onclick="closeModal('modal-online')">Fechar</button></div></div>
 
 <div class="toast" id="toast"></div>
-<div class="battle-anim" id="battle-anim"><div class="battle-text">⚔️ BATALHA!</div></div>
 </div><script>
 const SUPABASE_URL = "https://bxwsdtopdhoufwefkbev.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ4d3NkdG9wZGhvdWZ3ZWZrYmV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc4NzI4NTUsImV4cCI6MjExMzQ0ODg1NX0.WtZG8jmKOK9ukfrJyhKybcNd6G9wBcWShXc9-NqQaIA";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const COUNTRIES = [
-  {id:"BRA",name:"Brasil",flag:"🇧🇷",color:"#00a859",pop:215000000,eco:1800,resources:["ferro","petroleo","ouro","madeira"]},
-  {id:"USA",name:"EUA",flag:"🇺🇸",color:"#3c3b6e",pop:334000000,eco:25000,resources:["petroleo","ouro","carvao","gas"]},
-  {id:"CHN",name:"China",flag:"🇨🇳",color:"#de2910",pop:1410000000,eco:18000,resources:["terras_raras","carvao","ferro","ouro"]},
-  {id:"RUS",name:"Rússia",flag:"🇷🇺",color:"#0039a6",pop:144000000,eco:2200,resources:["gas","petroleo","ferro","diamante"]},
-  {id:"IND",name:"Índia",flag:"🇮🇳",color:"#ff9933",pop:1410000000,eco:3500,resources:["ferro","carvao","ouro","algodao"]},
-  {id:"JPN",name:"Japão",flag:"🇯🇵",color:"#bc002d",pop:125000000,eco:5000,resources:["terras_raras","ferro","prata"]},
-  {id:"DEU",name:"Alemanha",flag:"🇩🇪",color:"#e5b80b",pop:84000000,eco:4500,resources:["carvao","ferro","sal"]},
-  {id:"GBR",name:"Reino Unido",flag:"🇬🇧",color:"#012169",pop:68000000,eco:3200,resources:["petroleo","carvao","ferro"]},
-  {id:"FRA",name:"França",flag:"🇫🇷",color:"#0055a4",pop:68000000,eco:3000,resources:["ferro","carvao","urânio"]},
-  {id:"ITA",name:"Itália",flag:"🇮🇹",color:"#008c45",pop:59000000,eco:2200,resources:["maquinas","ferro","madeira"]},
-  {id:"CAN",name:"Canadá",flag:"🇨🇦",color:"#d80621",pop:38000000,eco:2000,resources:["petroleo","ouro","madeira","urânio"]},
-  {id:"AUS",name:"Austrália",flag:"🇦🇺",color:"#00247d",pop:26000000,eco:1600,resources:["ferro","carvao","ouro","urânio"]},
-  {id:"MEX",name:"México",flag:"🇲🇽",color:"#006847",pop:128000000,eco:1400,resources:["prata","petroleo","ouro"]},
-  {id:"ARG",name:"Argentina",flag:"🇦🇷",color:"#74acdf",pop:46000000,eco:650,resources:["prata","carvao","madeira"]},
-  {id:"ZAF",name:"África do Sul",flag:"🇿🇦",color:"#007749",pop:60000000,eco:400,resources:["ouro","diamante","carvao"]},
-  {id:"EGY",name:"Egito",flag:"🇪🇬",color:"#ce1126",pop:110000000,eco:400,resources:["petroleo","gas","ouro"]},
-  {id:"SAU",name:"Arábia Saudita",flag:"🇸🇦",color:"#165d31",pop:36000000,eco:1100,resources:["petroleo","gas","ouro"]},
-  {id:"TUR",name:"Turquia",flag:"🇹🇷",color:"#e30a17",pop:85000000,eco:900,resources:["ferro","carvao","ouro"]},
-  {id:"KOR",name:"Coreia do Sul",flag:"🇰🇷",color:"#cd2e3a",pop:51000000,eco:1700,resources:["terras_raras","ferro"]},
-  {id:"ESP",name:"Espanha",flag:"🇪🇸",color:"#aa151b",pop:48000000,eco:1400,resources:["ferro","carvao","sal"]}
+  {id:"BRA",name:"Brasil",flag:"🇧🇷",color:"#00a859",pop:215000000,eco:1800,lat:-10,lng:-52,resources:["ferro","petroleo","ouro","soja","madeira"]},
+  {id:"USA",name:"EUA",flag:"🇺🇸",color:"#3c3b6e",pop:334000000,eco:25000,lat:38,lng:-97,resources:["petroleo","ouro","carvao","gas","soja"]},
+  {id:"CHN",name:"China",flag:"🇨🇳",color:"#de2910",pop:1410000000,eco:18000,lat:35,lng:105,resources:["terras_raras","carvao","ferro","ouro","soja"]},
+  {id:"RUS",name:"Rússia",flag:"🇷🇺",color:"#0039a6",pop:144000000,eco:2200,lat:60,lng:100,resources:["gas","petroleo","ferro","trigo","madeira"]},
+  {id:"IND",name:"Índia",flag:"🇮🇳",color:"#ff9933",pop:1410000000,eco:3500,lat:22,lng:79,resources:["ferro","carvao","ouro","algodao","trigo"]},
+  {id:"JPN",name:"Japão",flag:"🇯🇵",color:"#bc002d",pop:125000000,eco:5000,lat:36,lng:138,resources:["terras_raras","ferro","prata","veiculos"]},
+  {id:"DEU",name:"Alemanha",flag:"🇩🇪",color:"#e5b80b",pop:84000000,eco:4500,lat:51,lng:10,resources:["carvao","ferro","veiculos","trigo"]},
+  {id:"GBR",name:"Reino Unido",flag:"🇬🇧",color:"#012169",pop:68000000,eco:3200,lat:54,lng:-2,resources:["petroleo","carvao","ferro","veiculos"]},
+  {id:"FRA",name:"França",flag:"🇫🇷",color:"#0055a4",pop:68000000,eco:3000,lat:46,lng:2,resources:["ferro","carvao","trigo","veiculos"]},
+  {id:"ITA",name:"Itália",flag:"🇮🇹",color:"#008c45",pop:59000000,eco:2200,lat:42,lng:12,resources:["maquinas","ferro","madeira","veiculos"]},
+  {id:"CAN",name:"Canadá",flag:"🇨🇦",color:"#d80621",pop:38000000,eco:2000,lat:56,lng:-106,resources:["petroleo","ouro","madeira","trigo"]},
+  {id:"AUS",name:"Austrália",flag:"🇦🇺",color:"#00247d",pop:26000000,eco:1600,lat:-25,lng:134,resources:["ferro","carvao","ouro","trigo"]},
+  {id:"MEX",name:"México",flag:"🇲🇽",color:"#006847",pop:128000000,eco:1400,lat:23,lng:-102,resources:["prata","petroleo","ouro","soja"]},
+  {id:"ARG",name:"Argentina",flag:"🇦🇷",color:"#74acdf",pop:46000000,eco:650,lat:-34,lng:-64,resources:["prata","soja","trigo","madeira"]},
+  {id:"ZAF",name:"África do Sul",flag:"🇿🇦",color:"#007749",pop:60000000,eco:400,lat:-29,lng:24,resources:["ouro","diamante","carvao","trigo"]},
+  {id:"EGY",name:"Egito",flag:"🇪🇬",color:"#ce1126",pop:110000000,eco:400,lat:26,lng:30,resources:["petroleo","gas","ouro","algodao"]},
+  {id:"SAU",name:"Arábia Saudita",flag:"🇸🇦",color:"#165d31",pop:36000000,eco:1100,lat:24,lng:45,resources:["petroleo","gas","ouro"]},
+  {id:"TUR",name:"Turquia",flag:"🇹🇷",color:"#e30a17",pop:85000000,eco:900,lat:39,lng:35,resources:["ferro","carvao","ouro","trigo"]},
+  {id:"KOR",name:"Coreia do Sul",flag:"🇰🇷",color:"#cd2e3a",pop:51000000,eco:1700,lat:36,lng:128,resources:["terras_raras","ferro","veiculos"]},
+  {id:"ESP",name:"Espanha",flag:"🇪🇸",color:"#aa151b",pop:48000000,eco:1400,lat:40,lng:-4,resources:["ferro","carvao","trigo","veiculos"]}
 ];
 
 const CURRENCIES = {
@@ -272,7 +268,8 @@ const CURRENCIES = {
 
 const BUILDINGS = [
   {id:"capital",name:"🏛️ Capital",desc:"Aumenta poder político e economia",cost:500},
-  {id:"factory",name:"🏭 Fábrica",desc:"Gera economia e mão de obra",cost:300},
+  {id:"factory",name:"🏭 Fábrica",desc:"Gera veículos e economia",cost:300},
+  {id:"farm",name:"🌾 Fazenda",desc:"Produz soja e trigo automaticamente",cost:250},
   {id:"barracks",name:"🏰 Quartel",desc:"Aumenta defesa e treina tropas",cost:350},
   {id:"bank",name:"🏦 Banco",desc:"Cria banco nacional e rende juros",cost:600},
   {id:"port",name:"⚓ Porto",desc:"Aumenta comércio e recursos",cost:400},
@@ -290,6 +287,22 @@ const UNITS = [
   {id:"jet",name:"✈️ Caça",desc:"Unidade aérea avançada",cost:600,atk:10,def:6,tech:6},
   {id:"missile",name:"🚀 Lança-mísseis",desc:"Ataque devastador",cost:800,atk:14,def:4,tech:7}
 ];
+
+const PRODUCTS = {
+  ferro:{name:"Ferro",icon:"⛓️",basePrice:50},
+  ouro:{name:"Ouro",icon:"🪙",basePrice:200},
+  petroleo:{name:"Petróleo",icon:"🛢️",basePrice:120},
+  carvao:{name:"Carvão",icon:"⚫",basePrice:40},
+  gas:{name:"Gás Natural",icon:"💨",basePrice:100},
+  diamante:{name:"Diamante",icon:"💎",basePrice:400},
+  terras_raras:{name:"Terras Raras",icon:"🧪",basePrice:300},
+  prata:{name:"Prata",icon:"🥈",basePrice:150},
+  soja:{name:"Soja",icon:"🌱",basePrice:60},
+  trigo:{name:"Trigo",icon:"🌾",basePrice:45},
+  algodao:{name:"Algodão",icon:"☁️",basePrice:70},
+  madeira:{name:"Madeira",icon:"🪵",basePrice:55},
+  veiculos:{name:"Veículos de Guerra",icon:"🛻",basePrice:300}
+};
 
 const TITLES = [
   {id:"conqueror",name:"🏆 Conquistador",desc:"Conquistou 3 países",req:"3 conquistas"},
@@ -318,6 +331,7 @@ let mapZoom=1, mapPanX=0, mapPanY=0, mapDragging=false, mapStartX=0, mapStartY=0
 let chatInterval=null;
 let financeInterval=null;
 let pulseInterval=null;
+let movementInterval=null;
 
 function beep(freq, dur=0.1){
   try{
@@ -335,7 +349,7 @@ function goAuth(){ showScreen('screen-auth'); }
 function closeModal(id){ document.getElementById(id).classList.remove('open'); }
 function openPanel(id, btn){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open')); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active')); document.getElementById(id).classList.add('open'); if(btn) btn.classList.add('active'); }
 function closePanel(id){ document.getElementById(id).classList.remove('open'); document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active')); }
-function fmt(n){ if(n>=1e9) return (n/1e9).toFixed(1)+"B"; if(n>=1e6) return (n/1e6).toFixed(1)+"M"; if(n>=1e3) return (n/1e3).toFixed(1)+"K"; return Math.floor(n).toString(); }
+function fmt(n){ n = n||0; if(n>=1e9) return (n/1e9).toFixed(1)+"B"; if(n>=1e6) return (n/1e6).toFixed(1)+"M"; if(n>=1e3) return (n/1e3).toFixed(1)+"K"; return Math.floor(n).toString(); }
 function escapeHtml(t){ return (t||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 const BLOCKED_DOMAINS = ["tempmail.com","10minutemail.com","guerrillamail.com","mailinator.com","yopmail.com","trashmail.com","sharklasers.com"];
@@ -398,10 +412,7 @@ async function enterApproved(req){
 async function logout(){
   localStorage.removeItem('geo_nick');
   if(profile){ await sb.from('players').update({online:false}).eq('user_id', profile.user_id); }
-  if(onlineInterval) clearInterval(onlineInterval);
-  if(chatInterval) clearInterval(chatInterval);
-  if(financeInterval) clearInterval(financeInterval);
-  if(pulseInterval) clearInterval(pulseInterval);
+  [onlineInterval, chatInterval, financeInterval, pulseInterval, movementInterval].forEach(i=>{ if(i) clearInterval(i); });
   user=null; profile=null; pendingInfo=null; showScreen('screen-home');
 }
 
@@ -429,11 +440,14 @@ async function selectCountry(id){
 async function createInitialState(cid){
   const c = COUNTRIES.find(x=>x.id===cid);
   const cur = CURRENCIES[cid] || {name:"Dólar",symbol:"$",rate:1};
+  const initialInventory = {};
+  (c.resources||[]).forEach(r=>{ initialInventory[r] = 100; });
+  if(!initialInventory.veiculos) initialInventory.veiculos = 20;
   const initial = {
     user_id:user.id, country:cid, economy:c.eco, population:c.pop,
     labor:Math.floor(c.pop*0.3), political:100, army:100,
     tech_level:{soldier:0,tank:0,artillery:0,aa:0,heli:0,ship:0,jet:0,missile:0},
-    buildings:{}, resources:{iron:0,gold:0,oil:0,coal:0,rare:0},
+    buildings:{capital:1,farm:1}, resources:{iron:0,gold:0,oil:0,coal:0,rare:0},
     minerals_found:{}, minerals_discovered:{},
     tax_rate:10, revolt_risk:0, defense:10, bank_money:0,
     territories:[cid], puppets:[], allies:[], orgs:[], title:null,
@@ -441,6 +455,7 @@ async function createInitialState(cid){
     truce_with:[], defense_pact:[], trade_deal:[],
     wars_declared:[], ally_countries:[], eliminated:false,
     military_bases:[], investments:[], received_investments:[], debt:0,
+    troop_movements:[], inventory:initialInventory,
     currency:cur.name, econ_rank:0,
     game_date:{day:10,month:12,year:1}, turn_ready:false
   };
@@ -468,6 +483,8 @@ async function enterGame(){
   financeInterval = setInterval(()=>{ if(gameState && !gameState.eliminated) processMonthlyFinance(); }, 60000);
   if(pulseInterval) clearInterval(pulseInterval);
   pulseInterval = setInterval(()=>{ if(gameState && !gameState.eliminated) processPuppets(); }, 60000);
+  if(movementInterval) clearInterval(movementInterval);
+  movementInterval = setInterval(()=>{ if(gameState && !gameState.eliminated) processMovements(); }, 3000);
   if(gameState.eliminated){
     const banner = document.createElement('div');
     banner.className = 'eliminated-banner';
@@ -545,6 +562,12 @@ function isAtWar(countryId){ return (gameState.wars_declared||[]).includes(count
 function hasBaseIn(hostCountry){ return (gameState?.military_bases || []).some(b => b.host === hostCountry); }
 function getMaxArmy(){ return Math.max(100, Math.floor((gameState?.population || 0) / 15)); }
 function getMyBases(){ return gameState?.military_bases || []; }
+function getCountry(id){ return COUNTRIES.find(c=>c.id===id); }
+function countryCenter(id){
+  const c = getCountry(id);
+  if(c && c.lat!==undefined) return {lat:c.lat, lng:c.lng};
+  return {lat:0, lng:0};
+}
 
 async function renderMap(){
   const svg = document.getElementById('map-svg');
@@ -574,6 +597,9 @@ async function renderMap(){
     else if(owner && isAlly(owner)) cls += ' ally';
     else if(owner) cls += ' enemy';
     if(hasBaseIn(owner)) cls += ' base';
+    // Marca territórios com marcha ativa
+    const marching = (gameState.troop_movements||[]).some(m=>m.to_iso === iso || m.dest_country === owner);
+    if(marching) cls += ' marching';
     let path='';
     if(f.geometry.type==='Polygon'){
       f.geometry.coordinates.forEach(poly=>{ path+='M'+poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L')+'Z '; });
@@ -609,63 +635,149 @@ function setupMapControls(svg){
 function mapZoomIn(){ mapZoom=Math.min(5,mapZoom*1.2); applyMapTransform(); }
 function mapZoomOut(){ mapZoom=Math.max(0.5,mapZoom/1.2); applyMapTransform(); }
 function mapReset(){ mapZoom=1; mapPanX=0; mapPanY=0; applyMapTransform(); }
-function applyMapTransform(){ const g=document.getElementById('map-group'); if(g) g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); }
-
-// ============ GUERRA E DOMINAÇÃO GRADUAL ============
-async function declareWarOn(targetCountry){
-  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
-  if(gameState.political < 50){ toast("❌ Poder político insuficiente (precisa 50)"); return; }
-  const wars = [...new Set([...(gameState.wars_declared||[]), targetCountry])];
-  gameState.wars_declared = wars;
-  gameState.political -= 50;
-  await sb.from('game_states').update({political:gameState.political, wars_declared:wars}).eq('user_id',user.id);
-  toast(`⚔️ Guerra declarada contra ${targetCountry}!`);
-  updateStats();
+function applyMapTransform(){ const g=document.getElementById('map-group'); if(g) g.setAttribute('transform', `translate(${mapPanX},${mapPanY}) scale(${mapZoom})`); }// ============ MOVIMENTO DE TROPAS (TEMPO POR DISTÂNCIA) ============
+function haversine(lat1, lng1, lat2, lng2){
+  const R = 6371;
+  const dLat = (lat2-lat1)*Math.PI/180;
+  const dLng = (lng2-lng1)*Math.PI/180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(a));
 }
 
-async function onMapClick(iso){
-  if(gameState.eliminated){ toast("🏴 Você foi eliminado do jogo"); return; }
-  if(battleInProgress){ toast("⏳ Batalha em andamento..."); return; }
+async function startMarch(iso){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  if(battleInProgress){ toast("⏳ Ação em andamento..."); return; }
   if(selectedBattalion === null){ toast("🌍 Território: "+iso); return; }
   const bat = (gameState.battalions||[])[selectedBattalion];
   if(!bat){ toast("❌ Batalhão inválido"); return; }
+
   const {data:allGS} = await sb.from('game_states').select('*');
   const owner = (allGS||[]).find(g=>(g.territories||[]).includes(iso));
+  let destCountry = iso;
+  if(owner) destCountry = owner.country;
+
+  const myC = countryCenter(profile.country);
+  const destC = countryCenter(destCountry);
+  const dist = haversine(myC.lat, myC.lng, destC.lat, destC.lng);
+  const travelMin = Math.min(20, Math.max(0.5, dist/200));
+  const travelMs = Math.round(travelMin * 60 * 1000);
+
+  const movement = {
+    id: Date.now() + Math.random(),
+    battalion_name: bat.name,
+    soldiers: bat.soldiers,
+    tanks: bat.tanks,
+    from_country: profile.country,
+    dest_country: destCountry,
+    dest_iso: iso,
+    start_at: Date.now(),
+    arrive_at: Date.now() + travelMs,
+    travel_min: travelMin,
+    dist_km: Math.round(dist)
+  };
+
+  const bats = [...(gameState.battalions||[])];
+  bats.splice(selectedBattalion, 1);
+  gameState.battalions = bats;
+  const movements = [...(gameState.troop_movements||[]), movement];
+  gameState.troop_movements = movements;
+
+  await sb.from('game_states').update({battalions: bats, troop_movements: movements}).eq('user_id', user.id);
+  selectedBattalion = null;
+
+  const mins = travelMin < 1 ? `${Math.round(travelMin*60)}s` : `${travelMin.toFixed(1)} min`;
+  toast(`🚀 Tropa a caminho! ${mins} (${movement.dist_km} km) → ${iso}`);
+  updateStats();
+  await renderMap();
+  renderArmy();
+}
+
+async function processMovements(){
+  if(!gameState || !user || gameState.eliminated) return;
+  const now = Date.now();
+  const movements = gameState.troop_movements || [];
+  if(movements.length === 0) return;
+
+  const remaining = [];
+  let changed = false;
+  for(const m of movements){
+    if(now >= m.arrive_at){
+      await executeArrival(m);
+      changed = true;
+    } else {
+      remaining.push(m);
+    }
+  }
+  if(changed){
+    gameState.troop_movements = remaining;
+    await sb.from('game_states').update({troop_movements: remaining}).eq('user_id', user.id);
+    await renderMap();
+    if(currentArmyTab === 'march') renderArmy();
+  }
+}
+
+async function executeArrival(m){
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const owner = (allGS||[]).find(g=>(g.territories||[]).includes(m.dest_iso));
+
+  // Território livre: anexa com 85% da população
   if(!owner){
-    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const tCo = COUNTRIES.find(c=>c.id===m.dest_iso) || {pop:5000000};
     const gainedPop = Math.floor(tCo.pop * 0.85);
-    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    gameState.territories = [...new Set([...(gameState.territories||[]), m.dest_iso])];
     gameState.population = (gameState.population||0) + gainedPop;
-    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id',user.id);
-    selectedBattalion=null; await renderMap(); updateStats();
-    toast(`🗺️ Território livre anexado! +${fmt(gainedPop)} habitantes`);
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:m.soldiers, tanks:m.tanks}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({
+      territories: gameState.territories,
+      population: gameState.population,
+      battalions: bats
+    }).eq('user_id', user.id);
+    toast(`🗺️ ${m.dest_iso} anexado! +${fmt(gainedPop)} habitantes`);
     return;
   }
-  if(owner.country===profile.country){ toast("🏠 Esse território já é seu"); return; }
-  if(owner.eliminated){ toast("🏴 País já foi eliminado"); return; }
+
+  if(owner.country === profile.country){
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:m.soldiers, tanks:m.tanks}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
+    toast("🏠 Tropa voltou ao território");
+    return;
+  }
+
   const ally = isAlly(owner.country);
   const base = hasBaseIn(owner.country);
   const war = isAtWar(owner.country);
+
   if((ally || base) && !war){
-    toast(base ? "🏗️ Passagem pela base militar: sem dano!" : "🤝 Aliado — passagem livre sem dano");
-    selectedBattalion = null; renderArmy(); return;
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:m.soldiers, tanks:m.tanks}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
+    toast(base ? "🏗️ Tropa passou pela base sem dano!" : "🤝 Tropa passou pelo aliado sem dano!");
+    return;
   }
+
   if(!war && !ally){
-    battleInProgress = true;
-    bat.soldiers = Math.max(0, bat.soldiers - 15);
-    bat.tanks = Math.max(0, bat.tanks - 2);
-    gameState.battalions[selectedBattalion] = bat;
-    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
-    toast("⚠️ Sem guerra declarada: tropa passou e tomou dano de atrito!");
-    battleInProgress = false; selectedBattalion = null; renderArmy(); return;
+    const newSoldiers = Math.max(0, m.soldiers - 15);
+    const newTanks = Math.max(0, m.tanks - 2);
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:newSoldiers, tanks:newTanks}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
+    toast("⚠️ Passou sem guerra declarada: tropa tomou dano de atrito!");
+    return;
   }
+
+  await executeAttack(m, owner);
+}
+
+async function executeAttack(m, owner){
   battleInProgress = true;
-  const power = bat.soldiers*2 + bat.tanks*10;
+  const power = m.soldiers*2 + m.tanks*10;
   const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
   const win = power > def;
   const totalSteps = 10;
-  const paths = Array.from(document.querySelectorAll(`path[data-iso="${iso}"]`));
-  if(paths.length === 0){ toast("❌ Território não encontrado"); battleInProgress=false; return; }
+
+  const paths = Array.from(document.querySelectorAll(`path[data-iso="${m.dest_iso}"]`));
   beep(200, 0.3);
   for(let step = 0; step <= totalSteps; step++){
     const progress = step / totalSteps;
@@ -681,34 +793,50 @@ async function onMapClick(iso){
     });
     await new Promise(r => setTimeout(r, 250));
   }
+
   if(win){
-    const tCo = COUNTRIES.find(c=>c.id===iso) || {pop:5000000};
+    const tCo = COUNTRIES.find(c=>c.id===m.dest_iso) || {pop:5000000};
     const gainedPop = Math.floor(tCo.pop * 0.85);
     const lostPop = Math.floor(tCo.pop);
-    owner.territories = (owner.territories||[]).filter(t=>t!==iso);
+    owner.territories = (owner.territories||[]).filter(t=>t!==m.dest_iso);
     owner.population = Math.max(0, (owner.population||0) - lostPop);
-    gameState.territories = [...new Set([...(gameState.territories||[]), iso])];
+    gameState.territories = [...new Set([...(gameState.territories||[]), m.dest_iso])];
     gameState.population = (gameState.population||0) + gainedPop;
-    owner.army = Math.max(0,(owner.army||0)-100);
-    await sb.from('game_states').update({territories:owner.territories, population:owner.population, army:owner.army}).eq('country', owner.country);
-    await sb.from('game_states').update({territories:gameState.territories, population:gameState.population}).eq('user_id', user.id);
+    owner.army = Math.max(0, (owner.army||0) - 100);
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:Math.max(10, Math.floor(m.soldiers*0.8)), tanks:Math.floor(m.tanks*0.8)}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({
+      territories: owner.territories, population: owner.population, army: owner.army
+    }).eq('country', owner.country);
+    await sb.from('game_states').update({
+      territories: gameState.territories, population: gameState.population, battalions: bats
+    }).eq('user_id', user.id);
+
     if((owner.territories||[]).length === 0){
       await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
       toast(`🏴 ${owner.country} foi TOTALMENTE DOMINADO e saiu do jogo!`);
       await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado e saiu do jogo!`});
     } else {
-      toast(`🏆 VITÓRIA! ${iso} conquistado! +${fmt(gainedPop)} habitantes`);
+      toast(`🏆 VITÓRIA! ${m.dest_iso} conquistado! +${fmt(gainedPop)} habitantes`);
     }
-    await renderMap(); updateStats();
   } else {
-    bat.soldiers = Math.max(0, bat.soldiers-30);
-    bat.tanks = Math.max(0, bat.tanks-3);
-    gameState.battalions[selectedBattalion] = bat;
-    await sb.from('game_states').update({battalions:gameState.battalions}).eq('user_id', user.id);
+    const newSoldiers = Math.max(0, m.soldiers - 30);
+    const newTanks = Math.max(0, m.tanks - 3);
+    const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:newSoldiers, tanks:newTanks}];
+    gameState.battalions = bats;
+    await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
     toast("💥 Derrota! Batalhão recuou.");
   }
-  selectedBattalion = null; battleInProgress = false;
-  await renderMap(); renderArmy();
+  battleInProgress = false;
+  updateStats();
+  await renderMap();
+  renderArmy();
+}
+
+async function onMapClick(iso){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado do jogo"); return; }
+  if(selectedBattalion === null){ toast("🌍 Território: "+iso); return; }
+  await startMarch(iso);
 }
 
 // ============ STATS, DATA, RELÓGIO E POPULAÇÃO ============
@@ -722,6 +850,10 @@ function updateStats(){
   const maxA = getMaxArmy();
   const el = document.getElementById('st-army');
   if(el) el.title = `Máx: ${fmt(maxA)} (pop/15)`;
+}
+function showDebtInfo(){
+  if(!gameState) return;
+  toast(`💸 Dívida: ${fmt(gameState.debt||0)} | Imposto: ${gameState.tax_rate||10}%`);
 }
 function applyDate(){
   const d = gameState?.game_date || {day:10,month:12,year:1};
@@ -796,10 +928,12 @@ function renderBuildContent(){
     }).join('');
   } else if(currentBuildTab==='tax'){
     const tax=gameState.tax_rate||10, rev=gameState.revolt_risk||0;
+    const pop = gameState.population||0;
+    const estimate = Math.floor((pop/1000000) * tax * 1.5);
     c.innerHTML = `${rev>50?'<div class="revolt-warn">⚠️ RISCO DE REVOLTA ALTO! Diminua os impostos!</div>':''}
-      <div class="build-item"><div class="info"><div class="title">📊 Imposto atual: ${tax}%</div><div class="desc">Impostos altos geram revoltas</div></div></div>
+      <div class="build-item"><div class="info"><div class="title">📊 Imposto atual: ${tax}%</div><div class="desc">População atual: ${fmt(pop)} — quanto maior, mais arrecada</div></div></div>
       <div style="display:flex;gap:8px;margin-bottom:12px"><button class="action-btn" onclick="setTax(${Math.max(0,tax-5)})">-5%</button><button class="action-btn" onclick="setTax(${Math.min(60,tax+5)})">+5%</button></div>
-      <div class="build-item"><div class="info"><div class="title">💰 Arrecadar impostos</div><div class="desc">Ganha dinheiro conforme imposto e população</div></div><button class="action-btn green" onclick="collectTax()">Arrecadar</button></div>
+      <div class="build-item"><div class="info"><div class="title">💰 Arrecadar impostos</div><div class="desc">Estimativa: +${fmt(estimate)} (proporcional à população)</div></div><button class="action-btn green" onclick="collectTax()">Arrecadar</button></div>
       <div class="build-item"><div class="info"><div class="title">📉 Risco de revolta: ${rev}%</div><div class="desc">Aumenta com impostos altos</div></div></div>`;
   } else {
     const discovered = gameState.minerals_discovered || {};
@@ -840,7 +974,7 @@ async function collectTax(){
     gameState.population -= Math.floor(gameState.population*0.01);
     gameState.economy -= Math.floor(gain*0.5);
     toast("🔥 REVOLTA! População e economia caíram!");
-  } else { toast(`💰 +${gain} de impostos`); }
+  } else { toast(`💰 +${fmt(gain)} de impostos`); }
   await sb.from('game_states').update({economy:gameState.economy,population:gameState.population,revolt_risk:gameState.revolt_risk}).eq('user_id',user.id);
   updateStats(); renderBuildContent();
 }
@@ -881,10 +1015,21 @@ function renderArmy(){
       const can = gameState.economy >= cost;
       return `<div class="unit-item"><div class="info"><div class="title">${u.name} — Nível ${lvl}</div><div class="desc">Próximo nível: 💰${cost}</div></div><button class="action-btn" ${can?'':'disabled'} onclick="upgradeTech('${u.id}')">Evoluir</button></div>`;
     }).join('');
-  } else {
+  } else if(currentArmyTab==='war'){
     c.innerHTML = `<div class="build-item"><div class="info"><div class="title">⚔️ Declarar Guerra</div><div class="desc">Custa 50 poder político</div></div><button class="action-btn danger" onclick="declareWarPrompt()">Declarar</button></div>
-      <div class="build-item"><div class="info"><div class="title">🕊️ Pedir Paz</div><div class="desc">Encerrar conflitos</div></div><button class="action-btn" onclick="openPeace()">Pedir Paz</button></div>
-      <div class="build-item"><div class="info"><div class="title">🚀 Avançar Tropas</div><div class="desc">Move batalhões</div></div><button class="action-btn" onclick="advanceTroops()">Avançar</button></div>`;
+      <div class="build-item"><div class="info"><div class="title">🕊️ Pedir Paz</div><div class="desc">Encerrar conflitos</div></div><button class="action-btn" onclick="openPeace()">Pedir Paz</button></div>`;
+  } else if(currentArmyTab==='march'){
+    const movs = gameState.troop_movements || [];
+    if(movs.length === 0){
+      c.innerHTML = '<p style="color:#8aa4c8;text-align:center;padding:20px">🚀 Nenhuma tropa em movimento. Selecione um batalhão e clique num território para enviar.</p>';
+    } else {
+      const now = Date.now();
+      c.innerHTML = movs.map(m => {
+        const left = Math.max(0, m.arrive_at - now);
+        const mm = Math.floor(left/60000), ss = Math.floor((left%60000)/1000);
+        return `<div class="unit-item"><div class="info"><div class="title">🚀 ${m.battalion_name}</div><div class="desc">→ ${m.dest_iso} (${m.travel_min.toFixed(1)} min) | ⏱️ ${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')} restantes | ${m.soldiers} soldados, ${m.tanks} tanques</div></div></div>`;
+      }).join('');
+    }
   }
 }
 async function recruit(id){
@@ -921,10 +1066,15 @@ async function createBattalion(){
   await sb.from('game_states').update({economy:gameState.economy, army:gameState.army, battalions:bats}).eq('user_id',user.id);
   toast("✅ Batalhão criado! (50 soldados movidos)"); updateStats(); renderArmy();
 }
-async function moveBattalion(i){
-  const anim = document.getElementById('battle-anim');
-  anim.classList.add('active'); beep(200,0.3);
-  setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Batalhão avançou!"); }, 2000);
+async function declareWarOn(targetCountry){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  if(gameState.political < 50){ toast("❌ Poder político insuficiente (precisa 50)"); return; }
+  const wars = [...new Set([...(gameState.wars_declared||[]), targetCountry])];
+  gameState.wars_declared = wars;
+  gameState.political -= 50;
+  await sb.from('game_states').update({political:gameState.political, wars_declared:wars}).eq('user_id',user.id);
+  toast(`⚔️ Guerra declarada contra ${targetCountry}!`);
+  updateStats();
 }
 async function declareWarPrompt(){
   const code = prompt("Digite a sigla do país para declarar guerra (ex: ARG, USA):");
@@ -932,11 +1082,13 @@ async function declareWarPrompt(){
   await declareWarOn(code.trim().toUpperCase());
 }
 function openPeace(){ document.getElementById('modal-paz').classList.add('open'); }
-function advanceTroops(){
-  const anim = document.getElementById('battle-anim');
-  anim.classList.add('active'); beep(200,0.3);
-  setTimeout(()=>{ anim.classList.remove('active'); toast("🚀 Tropas avançaram!"); }, 2000);
-  }// ============ DIPLOMACIA, BASES, INVESTIMENTOS E ACORDOS ============
+
+// Atualiza a aba "Marcha" a cada 1s enquanto estiver aberta
+setInterval(()=>{
+  if(currentArmyTab === 'march' && document.getElementById('panel-army')?.classList.contains('open')){
+    renderArmy();
+  }
+}, 1000);// ============ DIPLOMACIA, BASES, INVESTIMENTOS, PROPOSTAS E ACORDOS ============
 function diploTab(t, el){
   currentDiploTab=t;
   document.querySelectorAll('#panel-diplo .tab').forEach(x=>x.classList.remove('active'));
@@ -968,6 +1120,7 @@ async function renderDiplo(){
           <button class="action-btn" onclick="window._peaceTarget='${g.country}';openPeace()">Paz</button>
           <button class="action-btn" onclick="openBaseModal('${g.country}')">🏗️ Base</button>
           <button class="action-btn" onclick="openInvestModal('${g.country}','${co.name}')">💹 Investir</button>
+          <button class="action-btn" onclick="openTradeModal('${g.country}','${co.name}')">📦 Vender</button>
         </div>
       </div>`;
     }).join('') || '<p style="color:#8aa4c8">Nenhum outro país ativo.</p>';
@@ -980,9 +1133,26 @@ async function renderDiplo(){
     c.innerHTML = (gameState.allies||[]).map(a=>`<div class="diplo-item"><div class="info"><div class="title">🤝 ${a}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma aliança.</p>';
   } else if(currentDiploTab==='orgs'){
     c.innerHTML = (gameState.orgs||[]).map(o=>`<div class="diplo-item"><div class="info"><div class="title">🏛️ ${o}</div></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhuma organização.</p>';
-  } else {
+  } else if(currentDiploTab==='puppets'){
     c.innerHTML = (gameState.puppets||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title">🎭 ${p}</div></div><div style="display:flex;gap:4px;flex-direction:column"><button class="action-btn green" onclick="annexPuppet('${p}')">Anexar</button><button class="action-btn danger" onclick="releasePuppet('${p}')">Libertar</button></div></div>`).join('') || '<p style="color:#8aa4c8">Nenhum estado fantoche.</p>';
+  } else if(currentDiploTab==='inventory'){
+    renderInventoryTab();
   }
+}
+
+function renderInventoryTab(){
+  const c = document.getElementById('diplo-content');
+  if(!c) return;
+  const inv = gameState.inventory || {};
+  const keys = Object.keys(inv).filter(k=>inv[k] > 0);
+  if(keys.length === 0){
+    c.innerHTML = '<p style="color:#8aa4c8;text-align:center;padding:20px">Nenhum produto no estoque. Construa fazendas e fábricas para produzir.</p>';
+    return;
+  }
+  c.innerHTML = keys.map(k=>{
+    const p = PRODUCTS[k] || {name:k,icon:'📦',basePrice:50};
+    return `<div class="diplo-item"><div class="info"><div class="title">${p.icon} ${p.name}</div><div class="desc">Quantidade: ${fmt(inv[k])} | Preço base sugerido: ${p.basePrice}</div></div></div>`;
+  }).join('');
 }
 
 // ============ BASES MILITARES ============
@@ -1036,7 +1206,7 @@ function openInvestModal(targetCountry, name){
   showModal('modal-invest', `<h3>💹 Investir em ${name}</h3>
     <input id="inv-eco" type="number" placeholder="Valor em Economia (ex: 600)" min="0">
     <input id="inv-labor" type="number" placeholder="Valor em Mão de Obra (ex: 0)" min="0">
-    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">O rendimento mensal será igual à variação % do país. Se o país encolher, você perde o principal + a queda.</p>
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">Rendimento mensal = variação % do país. Se o país encolher, você perde o principal + a queda.</p>
     <button class="btn-full" onclick="requestInvestment('${targetCountry}', document.getElementById('inv-eco').value, document.getElementById('inv-labor').value); document.getElementById('modal-invest').classList.remove('open')">Enviar Pedido</button>
   `);
 }
@@ -1092,7 +1262,7 @@ async function cancelInvestmentOnMe(id){
   toast("🛑 Investimento cancelado e devolvido ao investidor.");
 }
 
-// ============ PEDIDOS (BASES E INVESTIMENTOS) ============
+// ============ PAINEL DE PROPOSTAS (BASES, INVESTIMENTOS E COMÉRCIO) ============
 async function openProposalsPanel(){
   const {data:props} = await sb.from('proposals').select('*').eq('to_country', profile.country).eq('status','pending');
   const list = (props||[]).map(p=>{
@@ -1103,8 +1273,12 @@ async function openProposalsPanel(){
       desc = `Quer construir: ${cfg.name} (mensal: ${cfg.monthlyEco}💰, ${cfg.monthlyPol}🏛️)`;
     } else if(p.type==='invest'){
       desc = `Quer investir: ${p.payload.eco||0}💰 e ${p.payload.labor||0}🔨 (${p.payload.currency||'?'})`;
+    } else if(p.type==='trade'){
+      const prod = PRODUCTS[p.payload.product] || {name:p.payload.product, icon:'📦'};
+      desc = `Quer comprar: ${p.payload.quantity} ${prod.icon} ${prod.name} por ${p.payload.pricePerUnit}💰 cada = total ${fmt(p.payload.totalPrice)}`;
     }
-    return `<div class="diplo-item"><div class="info"><div class="title">${fromCo.flag} ${fromCo.name} (${p.type.toUpperCase()})</div><div class="desc">${desc}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="respondProposal(${p.id},'accepted')">✓</button><button class="action-btn danger" onclick="respondProposal(${p.id},'denied')">✕</button></div></div>`;
+    const typeLabel = p.type === 'base' ? '🏗️ BASE' : (p.type === 'invest' ? '💹 INVEST' : '📦 COMÉRCIO');
+    return `<div class="diplo-item"><div class="info"><div class="title">${fromCo.flag} ${fromCo.name} (${typeLabel})</div><div class="desc">${desc}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="respondProposal(${p.id},'accepted')">✓</button><button class="action-btn danger" onclick="respondProposal(${p.id},'denied')">✕</button></div></div>`;
   }).join('') || '<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
   showModal('modal-proposals', `<h3>📨 Pedidos Recebidos</h3>${list}`);
 }
@@ -1112,10 +1286,12 @@ async function openProposalsPanel(){
 async function respondProposal(id, decision){
   const {data:p} = await sb.from('proposals').select('*').eq('id',id).single();
   if(!p || p.status!=='pending'){ toast("❌ Pedido inválido"); return; }
+
   if(decision==='denied'){
     await sb.from('proposals').update({status:'denied'}).eq('id',id);
     toast("❌ Pedido negado"); openProposalsPanel(); return;
   }
+
   const {data:fromGS} = await sb.from('game_states').select('*').eq('country',p.from_country).single();
   if(!fromGS){ toast("❌ País solicitante não encontrado"); return; }
 
@@ -1142,7 +1318,29 @@ async function respondProposal(id, decision){
     gameState.received_investments = rec;
     await sb.from('game_states').update({received_investments:rec}).eq('user_id',user.id);
     toast(`💹 Investimento aceito! ${p.from_country} investiu ${eco}💰 e ${labor}🔨.`);
+  } else if(p.type==='trade'){
+    const product = p.payload.product;
+    const quantity = parseInt(p.payload.quantity)||0;
+    const pricePerUnit = parseInt(p.payload.pricePerUnit)||0;
+    const totalPrice = parseInt(p.payload.totalPrice)||(quantity*pricePerUnit);
+    const sellerInv = fromGS.inventory || {};
+    const sellerQty = sellerInv[product]||0;
+    if(sellerQty < quantity){ toast("❌ Vendedor não tem essa quantidade no estoque"); return; }
+    if((gameState.economy||0) < totalPrice){ toast(`❌ Você precisa de ${fmt(totalPrice)}💰`); return; }
+    // Transfere item do vendedor pro comprador
+    sellerInv[product] = sellerQty - quantity;
+    await sb.from('game_states').update({inventory: sellerInv, economy: (fromGS.economy||0) + totalPrice}).eq('country', p.from_country);
+    // Comprador paga e recebe o item
+    gameState.economy = (gameState.economy||0) - totalPrice;
+    const buyerInv = gameState.inventory || {};
+    buyerInv[product] = (buyerInv[product]||0) + quantity;
+    gameState.inventory = buyerInv;
+    await sb.from('game_states').update({economy: gameState.economy, inventory: buyerInv}).eq('user_id', user.id);
+    const prodInfo = PRODUCTS[product] || {name:product, icon:'📦'};
+    toast(`📦 Comércio aceito! +${quantity} ${prodInfo.icon} ${prodInfo.name} por -${fmt(totalPrice)}💰`);
+    updateStats();
   }
+
   await sb.from('proposals').update({status:'accepted'}).eq('id',id);
   openProposalsPanel();
 }
@@ -1160,7 +1358,7 @@ async function openMyAssetsModal(){
   showModal('modal-assets', html);
 }
 
-// ============ FANTOCHE E DOAÇÕES ============
+// ============ FANTOCHE, DOAÇÕES, ALIANÇAS E ACORDOS ============
 async function releasePuppet(p){
   gameState.puppets = (gameState.puppets||[]).filter(x=>x!==p);
   await sb.from('game_states').update({puppets:gameState.puppets}).eq('user_id',user.id);
@@ -1327,7 +1525,43 @@ async function showOnline(){
   const list = document.getElementById('online-list');
   list.innerHTML = (ps||[]).map(p=>`<div class="diplo-item"><div class="info"><div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'Anônimo'}</div><div class="desc">${p.online?'Online':'Offline'} — ${p.country||'sem país'}</div></div></div>`).join('');
   document.getElementById('modal-online').classList.add('open');
-}// ============ CHAT ============
+     }// ============ COMÉRCIO ============
+function openTradeModal(targetCountry, name){
+  const inv = gameState.inventory || {};
+  const opts = Object.keys(PRODUCTS).map(k=>{
+    const p = PRODUCTS[k];
+    const qty = inv[k]||0;
+    return `<option value="${k}">${p.icon} ${p.name} (você tem: ${qty})</option>`;
+  }).join('');
+  showModal('modal-trade', `<h3>📦 Vender para ${name}</h3>
+    <select id="trade-product" style="margin-bottom:10px">${opts}</select>
+    <input id="trade-qty" type="number" placeholder="Quantidade" min="1">
+    <input id="trade-price" type="number" placeholder="Preço por unidade (💰)" min="1">
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">Você define o preço. O país comprador paga na moeda dele e pode aceitar ou negar.</p>
+    <button class="btn-full" onclick="sendTradeProposal('${targetCountry}');document.getElementById('modal-trade').classList.remove('open')">Enviar Proposta</button>
+  `);
+}
+
+async function sendTradeProposal(targetCountry){
+  const product = document.getElementById('trade-product').value;
+  const quantity = parseInt(document.getElementById('trade-qty').value)||0;
+  const pricePerUnit = parseInt(document.getElementById('trade-price').value)||0;
+  if(!product || quantity<=0 || pricePerUnit<=0){ toast("❌ Preencha quantidade e preço"); return; }
+  const inv = gameState.inventory || {};
+  if((inv[product]||0) < quantity){ toast("❌ Você não tem essa quantidade no estoque"); return; }
+  const totalPrice = quantity * pricePerUnit;
+  const {error} = await sb.from('proposals').insert({
+    type: 'trade', from_country: profile.country, from_nick: profile.nick,
+    to_country: targetCountry,
+    payload: {product, quantity, pricePerUnit, totalPrice},
+    status: 'pending'
+  });
+  if(error){ toast("Erro: "+error.message); return; }
+  const p = PRODUCTS[product] || {name:product,icon:'📦'};
+  toast(`📦 Proposta de venda enviada: ${quantity} ${p.icon} por ${fmt(totalPrice)}💰`);
+}
+
+// ============ CHAT ============
 function startChat(){
   if(chatInterval) clearInterval(chatInterval);
   chatInterval = setInterval(loadChat, 5000);
@@ -1382,6 +1616,26 @@ async function checkAdmin(){
   }catch(e){}
 }
 
+// ============ PRODUÇÃO AUTOMÁTICA (FAZENDA / FÁBRICA) ============
+async function processProduction(){
+  if(!gameState || !user || gameState.eliminated) return;
+  const b = gameState.buildings || {};
+  const inv = gameState.inventory || {};
+  let changed = false;
+  if((b.farm||0) > 0){
+    inv.soja = (inv.soja||0) + (b.farm*2);
+    inv.trigo = (inv.trigo||0) + (b.farm*2);
+    changed = true;
+  }
+  if((b.factory||0) > 0){
+    inv.veiculos = (inv.veiculos||0) + (b.factory*1);
+    changed = true;
+  }
+  if(!changed) return;
+  gameState.inventory = inv;
+  await sb.from('game_states').update({inventory: inv}).eq('user_id', user.id);
+}
+
 // ============ ESTADO FANTOCHE (60%) ============
 async function processPuppets(){
   if(!gameState || !gameState.puppets || gameState.puppets.length===0) return;
@@ -1402,7 +1656,7 @@ async function processPuppets(){
   updateStats();
 }
 
-// ============ RENDA E MANUTENÇÃO ============
+// ============ RENDA, MANUTENÇÃO E FINANÇAS MENSAIS ============
 function armyMaintenance(){
   let cost = Math.floor((gameState.army||0)*0.05);
   (gameState.battalions||[]).forEach(b=>{ cost += b.soldiers*0.1 + b.tanks*1.0; });
@@ -1410,10 +1664,9 @@ function armyMaintenance(){
 }
 function buildingIncome(){
   const b = gameState.buildings||{};
-  return (b.capital||0)*5 + (b.factory||0)*8 + (b.bank||0)*15 + (b.port||0)*6 + (b.airport||0)*4;
+  return (b.capital||0)*5 + (b.factory||0)*8 + (b.bank||0)*15 + (b.port||0)*6 + (b.airport||0)*4 + (b.farm||0)*3;
 }
 
-// ============ FINANÇAS MENSAIS (bases, investimentos, dívida) ============
 async function processMonthlyFinance(){
   if(!gameState || !user || gameState.eliminated) return;
   let eco = gameState.economy || 0;
@@ -1421,7 +1674,6 @@ async function processMonthlyFinance(){
   let lab = gameState.labor || 0;
   let debt = gameState.debt || 0;
 
-  // Custos das bases militares
   let baseEcoCost = 0, basePolCost = 0;
   (getMyBases()).forEach(b=>{
     baseEcoCost += b.monthlyEco || 50;
@@ -1430,12 +1682,10 @@ async function processMonthlyFinance(){
   eco -= baseEcoCost;
   pol -= basePolCost;
 
-  // Renda - manutenção
   const income = buildingIncome();
   const maint = armyMaintenance();
   eco += (income - maint);
 
-  // Investimentos ativos
   const {data:allGS} = await sb.from('game_states').select('*');
   const myInvs = gameState.investments || [];
   const remainingInvs = [];
@@ -1448,27 +1698,18 @@ async function processMonthlyFinance(){
     const labGrowth = ((tg.labor||0) - prevLab) / Math.max(1, Math.abs(prevLab));
 
     if(inv.eco > 0){
-      if(ecoGrowth > 0){
-        eco += Math.floor(inv.eco * Math.min(0.5, ecoGrowth));
-      } else if(ecoGrowth < 0){
-        eco -= Math.floor(inv.eco * Math.abs(ecoGrowth));
-        inv.eco = 0;
-      }
+      if(ecoGrowth > 0) eco += Math.floor(inv.eco * Math.min(0.5, ecoGrowth));
+      else if(ecoGrowth < 0){ eco -= Math.floor(inv.eco * Math.abs(ecoGrowth)); inv.eco = 0; }
     }
     if(inv.labor > 0){
-      if(labGrowth > 0){
-        lab += Math.floor(inv.labor * Math.min(0.5, labGrowth));
-      } else if(labGrowth < 0){
-        lab -= Math.floor(inv.labor * Math.abs(labGrowth));
-        inv.labor = 0;
-      }
+      if(labGrowth > 0) lab += Math.floor(inv.labor * Math.min(0.5, labGrowth));
+      else if(labGrowth < 0){ lab -= Math.floor(inv.labor * Math.abs(labGrowth)); inv.labor = 0; }
     }
     inv.lastEco = tg.economy;
     inv.lastLabor = tg.labor;
     if((inv.eco||0) > 0 || (inv.labor||0) > 0) remainingInvs.push(inv);
   }
 
-  // Dívida se economia ficar negativa
   if(eco < 0){
     debt += Math.abs(eco);
     eco = 0;
@@ -1490,13 +1731,9 @@ async function processMonthlyFinance(){
   gameState.investments = remainingInvs;
 
   await sb.from('game_states').update({
-    economy: gameState.economy,
-    political: gameState.political,
-    labor: gameState.labor,
-    debt: gameState.debt,
-    investments: gameState.investments,
-    population: gameState.population,
-    revolt_risk: gameState.revolt_risk
+    economy: gameState.economy, political: gameState.political, labor: gameState.labor,
+    debt: gameState.debt, investments: gameState.investments,
+    population: gameState.population, revolt_risk: gameState.revolt_risk
   }).eq('user_id', user.id);
   updateStats();
 }
@@ -1544,11 +1781,6 @@ document.addEventListener('change', (e)=>{
     if(land) land.style.display = e.target.value === 'land' ? 'block' : 'none';
   }
 });
-document.addEventListener('click', (e)=>{
-  if(e.target && e.target.id === 'st-econ'){
-    toast(`💸 Dívida atual: ${fmt(gameState?.debt||0)}`);
-  }
-});
 
 // ============ ATUALIZAÇÃO AUTOMÁTICA EM TEMPO REAL ============
 setInterval(async ()=>{
@@ -1565,6 +1797,7 @@ setInterval(async ()=>{
     }
     if(document.getElementById('modal-admin')?.classList.contains('open')) await openAdminPanel();
     await sb.from('players').update({online:true}).eq('user_id', user.id);
+    processProduction();
   } catch(e){}
 }, 15000);
 
