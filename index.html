@@ -1815,6 +1815,315 @@ setInterval(async ()=>{
   }
   checkAdmin();
 })();
+
+  // ============ PACOTE FINAL: ANIMAÇÃO + COMÉRCIO RECORRENTE + BATALHÕES EM BASE + FRENTE DE BATALHA ============
+
+// ---------- 1. ANIMAÇÃO DE TROPA NO MAPA ----------
+let mapBounds = null;
+const _origRenderMapF = renderMap;
+renderMap = async function(){
+  try {
+    await _origRenderMapF();
+    if(!mapData) return;
+    if(!mapBounds){
+      let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+      mapData.features.forEach(f=>{
+        const c = f.geometry.coordinates.flat(3);
+        for(let i=0;i<c.length;i+=2){
+          const x=c[i],y=c[i+1];
+          if(x<minX)minX=x; if(x>maxX)maxX=x;
+          if(y<minY)minY=y; if(y>maxY)maxY=y;
+        }
+      });
+      mapBounds = {minX, maxX, minY, maxY};
+    }
+    const group = document.getElementById('map-group');
+    if(!group) return;
+    const movements = gameState?.troop_movements || [];
+    for(const m of movements){
+      try {
+        const from = countryCenter(m.from_country);
+        const to = countryCenter(m.dest_country);
+        const now = Date.now();
+        const total = Math.max(1, m.arrive_at - m.start_at);
+        const elapsed = now - m.start_at;
+        const progress = Math.max(0, Math.min(1, elapsed / total));
+        const curLat = from.lat + (to.lat - from.lat) * progress;
+        const curLng = from.lng + (to.lng - from.lng) * progress;
+        const sx = ((curLng - mapBounds.minX) / (mapBounds.maxX - mapBounds.minX)) * 1000;
+        const sy = ((mapBounds.maxY - curLat) / (mapBounds.maxY - mapBounds.minY)) * 500;
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', sx);
+        circle.setAttribute('cy', sy);
+        circle.setAttribute('r', 8);
+        circle.setAttribute('fill', '#ff5252');
+        circle.setAttribute('stroke', '#fff');
+        circle.setAttribute('stroke-width', 2);
+        circle.setAttribute('class', 'march-marker');
+        circle.setAttribute('data-from-lat', from.lat);
+        circle.setAttribute('data-from-lng', from.lng);
+        circle.setAttribute('data-to-lat', to.lat);
+        circle.setAttribute('data-to-lng', to.lng);
+        circle.setAttribute('data-start', m.start_at);
+        circle.setAttribute('data-arrive', m.arrive_at);
+        group.appendChild(circle);
+      } catch(e){}
+    }
+  } catch(e){ console.error("anim err", e); }
+};
+
+setInterval(()=>{
+  try {
+    if(!mapBounds) return;
+    document.querySelectorAll('.march-marker').forEach(el=>{
+      const fromLat = parseFloat(el.dataset.fromLat);
+      const fromLng = parseFloat(el.dataset.fromLng);
+      const toLat = parseFloat(el.dataset.toLat);
+      const toLng = parseFloat(el.dataset.toLng);
+      const start = parseFloat(el.dataset.start);
+      const arrive = parseFloat(el.dataset.arrive);
+      const now = Date.now();
+      const progress = Math.max(0, Math.min(1, (now - start) / Math.max(1, arrive - start)));
+      const curLat = fromLat + (toLat - fromLat) * progress;
+      const curLng = fromLng + (toLng - fromLng) * progress;
+      const sx = ((curLng - mapBounds.minX) / (mapBounds.maxX - mapBounds.minX)) * 1000;
+      const sy = ((mapBounds.maxY - curLat) / (mapBounds.maxY - mapBounds.minY)) * 500;
+      el.setAttribute('cx', sx);
+      el.setAttribute('cy', sy);
+      if(progress >= 1) el.remove();
+    });
+  } catch(e){}
+}, 1000);
+
+// ---------- 2. COMÉRCIO RECORRENTE ----------
+function openTradeModal(targetCountry, name){
+  const inv = gameState.inventory || {};
+  const opts = Object.keys(PRODUCTS).map(k=>{
+    const p = PRODUCTS[k];
+    const qty = inv[k]||0;
+    return `<option value="${k}">${p.icon} ${p.name} (você tem: ${qty})</option>`;
+  }).join('');
+  showModal('modal-trade', `<h3>📦 Vender para ${name}</h3>
+    <select id="trade-product" style="margin-bottom:10px">${opts}</select>
+    <input id="trade-qty" type="number" placeholder="Quantidade" min="1">
+    <input id="trade-price" type="number" placeholder="Preço por unidade (💰)" min="1">
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;color:#b8d4f0;font-size:.9em">
+      <input type="checkbox" id="trade-recurring" style="width:auto;margin:0">
+      🔄 Recorrente (renova todo mês)
+    </label>
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">Você define o preço. O país comprador paga na moeda dele e pode aceitar ou negar.</p>
+    <button class="btn-full" onclick="sendTradeProposal('${targetCountry}');document.getElementById('modal-trade').classList.remove('open')">Enviar Proposta</button>
+  `);
+}
+
+async function sendTradeProposal(targetCountry){
+  const product = document.getElementById('trade-product').value;
+  const quantity = parseInt(document.getElementById('trade-qty').value)||0;
+  const pricePerUnit = parseInt(document.getElementById('trade-price').value)||0;
+  const recurring = document.getElementById('trade-recurring')?.checked || false;
+  if(!product || quantity<=0 || pricePerUnit<=0){ toast("❌ Preencha quantidade e preço"); return; }
+  const inv = gameState.inventory || {};
+  if((inv[product]||0) < quantity){ toast("❌ Você não tem essa quantidade no estoque"); return; }
+  const totalPrice = quantity * pricePerUnit;
+  const {error} = await sb.from('proposals').insert({
+    type: 'trade', from_country: profile.country, from_nick: profile.nick,
+    to_country: targetCountry,
+    payload: {product, quantity, pricePerUnit, totalPrice, recurring},
+    status: 'pending'
+  });
+  if(error){ toast("Erro: "+error.message); return; }
+  const p = PRODUCTS[product] || {name:product,icon:'📦'};
+  toast(`📦 Proposta enviada${recurring?' (🔄 recorrente)':''}: ${quantity} ${p.icon} por ${fmt(totalPrice)}💰`);
+}
+
+async function processRecurringTrades(){
+  if(!gameState || !user || gameState.eliminated) return;
+  try {
+    const {data:trades} = await sb.from('proposals').select('*').eq('from_country', profile.country).eq('type','trade').eq('status','accepted');
+    for(const t of (trades||[])){
+      if(!t.payload?.recurring) continue;
+      const product = t.payload.product;
+      const quantity = parseInt(t.payload.quantity)||0;
+      const pricePerUnit = parseInt(t.payload.pricePerUnit)||0;
+      const totalPrice = quantity * pricePerUnit;
+      const inv = gameState.inventory || {};
+      if((inv[product]||0) < quantity) continue;
+      const {data:buyer} = await sb.from('game_states').select('*').eq('country', t.to_country).single();
+      if(!buyer) continue;
+      if((buyer.economy||0) < totalPrice) continue;
+      inv[product] = (inv[product]||0) - quantity;
+      const buyerInv = buyer.inventory || {};
+      buyerInv[product] = (buyerInv[product]||0) + quantity;
+      gameState.inventory = inv;
+      gameState.economy = (gameState.economy||0) + totalPrice;
+      await sb.from('game_states').update({inventory: inv, economy: gameState.economy}).eq('user_id', user.id);
+      await sb.from('game_states').update({inventory: buyerInv, economy: buyer.economy - totalPrice}).eq('country', t.to_country);
+      toast(`📦 Comércio recorrente: -${quantity} ${product}`);
+    }
+  } catch(e){ console.error(e); }
+}
+setInterval(()=>{ if(gameState && !gameState.eliminated) processRecurringTrades(); }, 60000);
+
+// ---------- 3. BATALHÕES EM BASE (aviso de limite) ----------
+const _origCreateBattalionF = createBattalion;
+createBattalion = async function(){
+  const bases = getMyBases();
+  const totalBaseCap = bases.reduce((s,b) => s + (b.maxBats||2), 0);
+  const totalBattalions = (gameState.battalions||[]).length;
+  if(bases.length > 0 && totalBattalions >= totalBaseCap){
+    const ok = confirm(`Suas bases comportam até ${totalBaseCap} batalhões. Criar mais um vai ficar "sem base". Continuar?`);
+    if(!ok) return;
+  }
+  return _origCreateBattalionF();
+};
+
+// ---------- 4. FRENTE DE BATALHA ----------
+const _origExecuteAttackF = executeAttack;
+executeAttack = async function(m, owner){
+  battleInProgress = true;
+  try {
+    const power = m.soldiers*2 + m.tanks*10;
+    const def = (owner.defense||10) + Math.floor((owner.army||0)/50);
+    const win = power > def;
+    const totalSteps = 10;
+    const paths = Array.from(document.querySelectorAll(`path[data-iso="${m.dest_iso}"]`));
+    beep(200, 0.3);
+    for(let step = 0; step <= totalSteps; step++){
+      const progress = step / totalSteps;
+      paths.forEach(p => {
+        if(win){
+          if(progress < 0.5) p.style.fill = mixColor("#ff5252", "#ffb300", progress*2);
+          else p.style.fill = mixColor("#ffb300", "#00c853", (progress-0.5)*2);
+        } else {
+          if(progress < 0.5) p.style.fill = mixColor("#2a4a6a", "#ff5252", progress*2);
+          else p.style.fill = mixColor("#ff5252", "#2a4a6a", (progress-0.5)*2);
+        }
+        p.style.transition = 'fill 0.2s';
+      });
+      await new Promise(r => setTimeout(r, 250));
+    }
+    if(win){
+      const tCo = COUNTRIES.find(c=>c.id===m.dest_iso) || {pop:5000000};
+      const gainedPop = Math.floor(tCo.pop * 0.85);
+      const lostPop = Math.floor(tCo.pop);
+      owner.territories = (owner.territories||[]).filter(t=>t!==m.dest_iso);
+      owner.population = Math.max(0, (owner.population||0) - lostPop);
+      gameState.territories = [...new Set([...(gameState.territories||[]), m.dest_iso])];
+      gameState.population = (gameState.population||0) + gainedPop;
+      owner.army = Math.max(0, (owner.army||0) - 100);
+      const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:Math.max(10, Math.floor(m.soldiers*0.8)), tanks:Math.floor(m.tanks*0.8)}];
+      gameState.battalions = bats;
+      await sb.from('game_states').update({territories:owner.territories, population:owner.population, army:owner.army}).eq('country', owner.country);
+      await sb.from('game_states').update({territories:gameState.territories, population:gameState.population, battalions:bats}).eq('user_id', user.id);
+      if((owner.territories||[]).length === 0){
+        await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
+        toast(`🏴 ${owner.country} foi TOTALMENTE DOMINADO e saiu do jogo!`);
+        await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado e saiu do jogo!`});
+      } else {
+        toast(`🏆 VITÓRIA! ${m.dest_iso} conquistado! +${fmt(gainedPop)} habitantes`);
+      }
+    } else {
+      // Cria frente de batalha (ou recua se SQL não existir)
+      try {
+        const front = {id: Date.now(), iso: m.dest_iso, enemy_country: owner.country, my_soldiers: m.soldiers, my_tanks: m.tanks, enemy_defense: def, started_at: Date.now()};
+        const fronts = [...(gameState.battle_fronts||[]), front];
+        const {error} = await sb.from('game_states').update({battle_fronts: fronts}).eq('user_id', user.id);
+        if(error){
+          const newSoldiers = Math.max(0, m.soldiers - 30);
+          const newTanks = Math.max(0, m.tanks - 3);
+          const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:newSoldiers, tanks:newTanks}];
+          gameState.battalions = bats;
+          await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
+          toast("💥 Derrota! Batalhão recuou.");
+        } else {
+          gameState.battle_fronts = fronts;
+          toast(`⚔️ Frente de batalha aberta em ${m.dest_iso}! Resolve a cada mês.`);
+        }
+      } catch(e){
+        const newSoldiers = Math.max(0, m.soldiers - 30);
+        const newTanks = Math.max(0, m.tanks - 3);
+        const bats = [...(gameState.battalions||[]), {name:m.battalion_name, soldiers:newSoldiers, tanks:newTanks}];
+        gameState.battalions = bats;
+        await sb.from('game_states').update({battalions: bats}).eq('user_id', user.id);
+        toast("💥 Derrota! Batalhão recuou.");
+      }
+    }
+  } catch(e){ console.error(e); }
+  battleInProgress = false;
+  try { updateStats(); } catch(e){}
+  try { await renderMap(); } catch(e){}
+  try { renderArmy(); } catch(e){}
+};
+
+async function processBattleFronts(){
+  if(!gameState || !user || gameState.eliminated) return;
+  const fronts = gameState.battle_fronts || [];
+  if(fronts.length === 0) return;
+  const remaining = [];
+  for(const f of fronts){
+    f.my_soldiers = Math.max(0, f.my_soldiers - 15);
+    f.my_tanks = Math.max(0, f.my_tanks - 2);
+    f.enemy_defense = Math.max(0, f.enemy_defense - 20);
+    if(f.enemy_defense <= 0){
+      try {
+        const {data:owner} = await sb.from('game_states').select('*').eq('country', f.enemy_country).single();
+        if(owner){
+          const tCo = COUNTRIES.find(c=>c.id===f.iso) || {pop:5000000};
+          const gainedPop = Math.floor(tCo.pop * 0.85);
+          const lostPop = Math.floor(tCo.pop);
+          owner.territories = (owner.territories||[]).filter(t=>t!==f.iso);
+          owner.population = Math.max(0, (owner.population||0) - lostPop);
+          await sb.from('game_states').update({territories:owner.territories, population:owner.population}).eq('country', owner.country);
+          gameState.territories = [...new Set([...(gameState.territories||[]), f.iso])];
+          gameState.population = (gameState.population||0) + gainedPop;
+          const bats = [...(gameState.battalions||[]), {name:`Frente ${f.iso}`, soldiers:Math.max(10, f.my_soldiers), tanks:Math.max(0, f.my_tanks)}];
+          gameState.battalions = bats;
+          await sb.from('game_states').update({territories:gameState.territories, population:gameState.population, battalions:bats}).eq('user_id', user.id);
+          toast(`🏆 FRENTE VENCIDA! ${f.iso} conquistado! +${fmt(gainedPop)} habitantes`);
+          if((owner.territories||[]).length === 0){
+            await sb.from('game_states').update({eliminated: true}).eq('country', owner.country);
+            await sb.from('chat_messages').insert({nick: profile.nick||'Anônimo', country: profile.country||null, message: `🏴 ${owner.country} foi totalmente dominado!`});
+          }
+        }
+      } catch(e){ console.error(e); }
+    } else if(f.my_soldiers <= 0){
+      toast(`💥 Frente perdida em ${f.iso}`);
+    } else {
+      remaining.push(f);
+    }
+  }
+  gameState.battle_fronts = remaining;
+  await sb.from('game_states').update({battle_fronts: remaining}).eq('user_id', user.id);
+  updateStats();
+  try { await renderMap(); } catch(e){}
+  if(currentArmyTab === 'war') { try { renderArmy(); } catch(e){} }
+}
+setInterval(()=>{ if(gameState && !gameState.eliminated) processBattleFronts(); }, 60000);
+
+// Mostrar frentes na aba Guerra
+const _origRenderArmyF = renderArmy;
+renderArmy = function(){
+  if(currentArmyTab === 'war'){
+    const c = document.getElementById('army-content');
+    if(!c) return;
+    const fronts = gameState?.battle_fronts || [];
+    c.innerHTML = `<div class="build-item"><div class="info"><div class="title">⚔️ Declarar Guerra</div><div class="desc">Custa 50 poder político</div></div><button class="action-btn danger" onclick="declareWarPrompt()">Declarar</button></div>
+      <div class="build-item"><div class="info"><div class="title">🕊️ Pedir Paz</div><div class="desc">Encerrar conflitos</div></div><button class="action-btn" onclick="openPeace()">Pedir Paz</button></div>`;
+    if(fronts.length > 0){
+      c.innerHTML += `<h4 style="color:#ffb300;margin-top:14px;margin-bottom:8px">⚔️ Frentes de Batalha Ativas</h4>`;
+      c.innerHTML += fronts.map(f => `
+        <div class="build-item" style="border:2px solid #ffb300">
+          <div class="info">
+            <div class="title">⚔️ Frente em ${f.iso}</div>
+            <div class="desc">Meus: ${f.my_soldiers} soldados, ${f.my_tanks} tanques | Defesa inimiga: ${f.enemy_defense}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+    return;
+  }
+  return _origRenderArmyF();
+};
 </script>
 </body>
 </html>
