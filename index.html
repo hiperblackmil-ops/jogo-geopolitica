@@ -2124,6 +2124,27 @@ renderArmy = function(){
   }
   return _origRenderArmyF();
 };
+  // ============ PASSO 3C: SIMULAÇÃO AGORA É NO SERVIDOR ============
+(function(){
+  if(window.__serverSimulationEnabled) return;
+  window.__serverSimulationEnabled = true;
+
+  try { if(typeof gameTimeInterval !== 'undefined' && gameTimeInterval) clearInterval(gameTimeInterval); } catch(e){}
+  try { if(typeof financeInterval !== 'undefined' && financeInterval) clearInterval(financeInterval); } catch(e){}
+  try { if(typeof pulseInterval !== 'undefined' && pulseInterval) clearInterval(pulseInterval); } catch(e){}
+  try { if(typeof movementInterval !== 'undefined' && movementInterval) clearInterval(movementInterval); } catch(e){}
+
+  // Desliga as funções de simulação do cliente (servidor faz agora)
+  startGameClock = function(){};
+  processMonthlyFinance = async function(){};
+  processPuppets = async function(){};
+  processMovements = async function(){};
+  processProduction = async function(){};
+  processRecurringTrades = async function(){};
+  processBattleFronts = async function(){};
+  executeArrival = async function(){};
+  executeAttack = async function(){};
+})();
 </script>
 </body>
 </html>
