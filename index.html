@@ -2145,6 +2145,12 @@ renderArmy = function(){
   executeArrival = async function(){};
   executeAttack = async function(){};
 })();
+  // ============ DATA INICIAL EM JANEIRO ============
+const _origCreateInitJan = createInitialState;
+createInitialState = async function(cid){
+  await _origCreateInitJan(cid);
+  await sb.from('game_states').update({game_date:{day:1,month:1,year:1}}).eq('user_id', user.id);
+};
 </script>
 </body>
 </html>
