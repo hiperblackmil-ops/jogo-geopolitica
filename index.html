@@ -2370,6 +2370,55 @@ function startRealtimeUpdate(){
     } catch(e){ console.error(e); }
   };
 })();
+  // ============ CORREÇÃO: PAINEL ADMIN SÓ PARA O DONO ============
+(function(){
+  const ADMIN_EMAIL = 'hiperblackmil@gmail.com';
+
+  function isAdminUser(){
+    return !!(profile && profile.email && profile.email.toLowerCase() === ADMIN_EMAIL);
+  }
+
+  // Remove botão de admin se não for o dono
+  const existingFab = document.getElementById('admin-fab');
+  if(existingFab && !isAdminUser()) existingFab.remove();
+
+  // Sobrescreve checkAdmin
+  window.checkAdmin = function(){
+    if(!isAdminUser()){
+      const fab = document.getElementById('admin-fab');
+      if(fab) fab.remove();
+      return;
+    }
+    if(!document.getElementById('admin-fab')){
+      const btn = document.createElement('button');
+      btn.id = 'admin-fab';
+      btn.textContent = '👑 Admin';
+      btn.style.cssText = 'position:fixed;top:10px;right:10px;z-index:999;background:#ffb300;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;color:#0a0e17;box-shadow:0 4px 16px rgba(255,179,0,.5)';
+      btn.onclick = () => window.openAdminPanel();
+      document.body.appendChild(btn);
+    }
+  };
+
+  // Protege funções administrativas
+  const guardAdmin = (fnName) => {
+    const orig = window[fnName];
+    if(typeof orig !== 'function') return;
+    window[fnName] = function(...args){
+      if(!isAdminUser()){
+        if(typeof toast === 'function') toast("❌ Acesso negado (somente admin)");
+        return;
+      }
+      return orig.apply(this, args);
+    };
+  };
+
+  ['openAdminPanel','approveReq','denyReq','adminPickCountryForUser','adminChangeCountry','adminBanPlayer','checkAdmin'].forEach(guardAdmin);
+
+  // Reaplica imediatamente se o painel já tiver sido aberto
+  if(!isAdminUser()){
+    document.querySelectorAll('#modal-admin').forEach(m=>m.classList.remove('open'));
+  }
+})();
 </script>
 </body>
 </html>
