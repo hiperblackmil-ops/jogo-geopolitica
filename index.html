@@ -2697,6 +2697,254 @@ setInterval(async () => {
     }
   } catch(e){}
 }, 15000);
+  // ============ CORREÇÃO FINAL: TODOS OS PAÍSES + TROCA SEM BANIR + SEM LOOP ============
+
+window.__allCountriesPromise = null;
+window.COUNTRY_COORDS = window.COUNTRY_COORDS || {};
+
+function flagFromIso2(iso2){
+  if(!iso2 || !/^[A-Za-z]{2}$/.test(iso2)) return '🌍';
+  return String.fromCodePoint(...iso2.toUpperCase().split('').map(c=>127397 + c.charCodeAt(0)));
+}
+
+function flattenCoords(arr, out){
+  if(!arr || !arr.length) return;
+  if(typeof arr[0] === 'number'){ out.push([arr[0], arr[1]]); return; }
+  arr.forEach(x=>flattenCoords(x,out));
+}
+
+async function ensureAllCountries(){
+  if(window.__allCountriesPromise) return window.__allCountriesPromise;
+  window.__allCountriesPromise = (async ()=>{
+    try {
+      (COUNTRIES||[]).forEach(c=>{
+        if(c.lat !== undefined && c.lng !== undefined) window.COUNTRY_COORDS[c.id] = {lat:c.lat, lng:c.lng};
+      });
+      const res = await fetch('https://raw.githubusercontent.com/johan/world.geo.json/master/countries.geo.json');
+      const geo = await res.json();
+      const ALL_RES = ["ferro","petroleo","ouro","soja","trigo","carvao","madeira","algodao","prata","gas","diamante","terras_raras"];
+      for(const f of (geo.features||[])){
+        const rawIso = f.properties?.iso_a3;
+        const iso = (rawIso && rawIso !== '-99') ? rawIso : (f.id || rawIso);
+        if(!iso || iso === '-99' || iso.length !== 3) continue;
+        const pts = [];
+        flattenCoords(f.geometry?.coordinates, pts);
+        let minLng=1e9,maxLng=-1e9,minLat=1e9,maxLat=-1e9;
+        for(const [lng,lat] of pts){
+          if(lng<minLng)minLng=lng; if(lng>maxLng)maxLng=lng;
+          if(lat<minLat)minLat=lat; if(lat>maxLat)maxLat=lat;
+        }
+        const lat = (minLat+maxLat)/2;
+        const lng = (minLng+maxLng)/2;
+        if(!window.COUNTRY_COORDS[iso]) window.COUNTRY_COORDS[iso] = {lat, lng};
+
+        if(!COUNTRIES.some(c=>c.id===iso)){
+          const h = (typeof hashCode === 'function') ? hashCode(iso) : iso.charCodeAt(0)*137;
+          const pop = 5000000 + (h % 150) * 1000000;
+          const eco = Math.max(400, Math.floor(pop / 20000));
+          const resList = [];
+          for(let i=0;i<4;i++){
+            const r = ALL_RES[(h + i*5) % ALL_RES.length];
+            if(!resList.includes(r)) resList.push(r);
+          }
+          COUNTRIES.push({
+            id: iso,
+            name: f.properties?.name || iso,
+            flag: flagFromIso2(f.properties?.iso_a2),
+            pop, eco,
+            lat, lng,
+            resources: resList
+          });
+        }
+      }
+      COUNTRIES.sort((a,b)=> (a.name||'').localeCompare(b.name||''));
+    } catch(e){ console.error('ensureAllCountries err', e); }
+    return true;
+  })();
+  return window.__allCountriesPromise;
+}
+
+// countryCenter corrigido para usar coordenadas de todos
+countryCenter = function(id){
+  if(window.COUNTRY_COORDS && window.COUNTRY_COORDS[id]) return window.COUNTRY_COORDS[id];
+  const c = COUNTRIES.find(x=>x.id===id);
+  if(c && c.lat !== undefined && c.lng !== undefined) return {lat:c.lat, lng:c.lng};
+  return {lat:0, lng:0};
+};
+
+// renderCountries com TODOS os países e busca
+renderCountries = async function(){
+  await ensureAllCountries();
+  const {data:players} = await sb.from('players').select('*');
+  allPlayers = players||[];
+  const taken = new Set(allPlayers.filter(p=>p.country).map(p=>p.country));
+  const grid = document.getElementById('country-grid');
+  const screen = document.getElementById('screen-select');
+  if(!document.getElementById('country-search-box') && screen){
+    const box = document.createElement('div');
+    box.id = 'country-search-box';
+    box.style.cssText = 'margin-bottom:12px;display:flex;gap:6px';
+    box.innerHTML = `<input id="country-search" placeholder="🔍 Buscar país..." style="margin-bottom:0;flex:1" oninput="filterCountryCards(this.value)">`;
+    screen.insertBefore(box, grid);
+  }
+  grid.innerHTML = COUNTRIES.map(c=>{
+    const t = taken.has(c.id);
+    const safeName = escapeHtml(c.name || c.id);
+    return `<div class="country-card ${t?'taken':''}" data-country="${c.id}" data-name="${safeName.toLowerCase()}" onclick="selectCountry('${c.id}')"><span class="flag">${c.flag}</span><div class="name">${safeName}</div><div class="pop">${t?'Ocupado':fmt(c.pop)+' hab.'}</div></div>`;
+  }).join('');
+};
+
+function filterCountryCards(q){
+  q = (q||'').toLowerCase().trim();
+  document.querySelectorAll('#country-grid .country-card').forEach(card=>{
+    const n = card.getAttribute('data-name') || '';
+    const id = (card.getAttribute('data-country') || '').toLowerCase();
+    card.style.display = (!q || n.includes(q) || id.includes(q)) ? '' : 'none';
+  });
+}
+
+// ============ ADMIN: TODOS OS PAÍSES E TROCA SEM PERDER PROGRESSO ============
+adminPickCountryForUser = async function(userId, nick){
+  await ensureAllCountries();
+  closeModal('modal-admin'); // fecha o painel de admin pra não clicar em Banir sem querer
+  const {data:players} = await sb.from('players').select('*');
+  const targetP = (players||[]).find(p=>p.user_id === userId);
+  const targetNick = nick || targetP?.nick || 'Jogador';
+  const taken = new Set((players||[]).filter(p => p.country && p.user_id !== userId).map(p => p.country));
+  const btns = COUNTRIES.map(c => {
+    const isTaken = taken.has(c.id);
+    const safeName = escapeHtml(c.name || c.id);
+    return `<button class="action-btn ${isTaken?'':'green'} admin-country-btn" data-name="${safeName.toLowerCase()}" data-id="${c.id}" style="margin:3px;padding:6px 10px;font-size:.8em;${isTaken?'opacity:0.35;cursor:not-allowed;':''}" ${isTaken?'disabled':''} onclick="adminChangeCountry('${userId}','${c.id}')">${c.flag} ${safeName}${isTaken?' 🚫':''}</button>`;
+  }).join('');
+  showModal('modal-admin-country', `<h3>🔄 Trocar país de ${escapeHtml(targetNick)}</h3>
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:8px">A troca <b>mantém o progresso</b> (economia, exército, construções). Países ocupados por outros aparecem cinza. Use <b>Banir</b> se quiser que a pessoa perca tudo.</p>
+    <input id="admin-country-search" placeholder="🔍 Buscar país..." style="margin-bottom:10px" oninput="filterAdminCountries(this.value)">
+    <div id="admin-country-list" style="display:flex;flex-wrap:wrap;max-height:50vh;overflow-y:auto">${btns}</div>
+    <button class="btn-ghost" style="margin-top:8px" onclick="closeModal('modal-admin-country');openAdminPanel()">Voltar ao Admin</button>`);
+};
+
+function filterAdminCountries(q){
+  q = (q||'').toLowerCase().trim();
+  document.querySelectorAll('#admin-country-list .admin-country-btn').forEach(b=>{
+    const n = b.getAttribute('data-name') || '';
+    const id = (b.getAttribute('data-id') || '').toLowerCase();
+    b.style.display = (!q || n.includes(q) || id.includes(q)) ? '' : 'none';
+  });
+}
+
+adminChangeCountry = async function(userId, newCountry){
+  try {
+    await ensureAllCountries();
+    const c = COUNTRIES.find(x => x.id === newCountry);
+    if(!c){ toast("❌ País inválido"); return; }
+
+    const {data:players} = await sb.from('players').select('*');
+    if((players||[]).some(p => p.country === newCountry && p.user_id !== userId)){
+      toast("❌ País já está ocupado por outro jogador!"); return;
+    }
+    const {data:allGS} = await sb.from('game_states').select('*');
+    if((allGS||[]).some(g => g.user_id !== userId && Array.isArray(g.territories) && g.territories.includes(newCountry))){
+      toast("❌ Esse território pertence a outro jogador!"); return;
+    }
+
+    const targetP = (players||[]).find(p => p.user_id === userId);
+    const targetNick = targetP?.nick || 'Jogador';
+    const {data:oldGS} = await sb.from('game_states').select('*').eq('user_id', userId).single();
+    const cur = CURRENCIES[newCountry] || { name:"Dólar", symbol:"$", rate:1 };
+
+    let newGS;
+    if(oldGS){
+      const oldHome = oldGS.country;
+      let terrs = Array.isArray(oldGS.territories) ? oldGS.territories.slice() : [];
+      terrs = terrs.filter(t => t !== oldHome && t !== newCountry);
+      terrs.unshift(newCountry);
+      newGS = Object.assign({}, oldGS, {
+        country: newCountry,
+        territories: terrs,
+        currency: cur.name,
+        eliminated: false
+      });
+    } else {
+      const initialInventory = {};
+      (c.resources||[]).forEach(r => { initialInventory[r] = 100; });
+      if(!initialInventory.veiculos) initialInventory.veiculos = 20;
+      newGS = {
+        user_id: userId, country: newCountry, economy: c.eco, population: c.pop,
+        labor: Math.floor(c.pop*0.3), political: 100, army: 100,
+        tech_level: {soldier:0,tank:0,artillery:0,aa:0,heli:0,ship:0,jet:0,missile:0},
+        buildings: {capital:1,farm:1}, resources:{iron:0,gold:0,oil:0,coal:0,rare:0},
+        minerals_found:{}, minerals_discovered:{},
+        tax_rate:10, revolt_risk:0, defense:10, bank_money:0,
+        territories:[newCountry], puppets:[], allies:[], orgs:[], title:null,
+        battalions:[], controlled_by:null, puppet_tax:0.6,
+        truce_with:[], defense_pact:[], trade_deal:[],
+        wars_declared:[], ally_countries:[], eliminated:false,
+        military_bases:[], investments:[], received_investments:[], debt:0,
+        troop_movements:[], battle_fronts:[], inventory: initialInventory,
+        currency: cur.name, econ_rank:0,
+        game_date:{day:1,month:1,year:1}, turn_ready:false
+      };
+    }
+
+    // Atualiza players e game_states SEM apagar (mantém progresso)
+    await sb.from('players').update({ country: newCountry }).eq('user_id', userId);
+    await sb.from('game_states').upsert(newGS, { onConflict: 'user_id' });
+
+    toast(`✅ ${targetNick} agora joga como ${c.flag} ${c.name} (progresso mantido!)`);
+    closeModal('modal-admin-country');
+    openAdminPanel();
+  } catch(e){
+    toast("❌ Erro: " + e.message);
+  }
+};
+
+// Painel Admin com botões seguros (sem passar nick no onclick)
+openAdminPanel = async function(){
+  const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
+  const {data:allP} = await sb.from('players').select('*');
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const gsByUser = {};
+  (allGS||[]).forEach(g => { gsByUser[g.user_id] = g; });
+
+  const list = (reqs||[]).map(r=>`<div class="diplo-item"><div class="info"><div class="title">${escapeHtml(r.nick)}</div><div class="desc">${escapeHtml(r.email)}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="approveReq(${r.id})">✓</button><button class="action-btn danger" onclick="denyReq(${r.id})">✕</button></div></div>`).join('')||'<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
+
+  const playersList = (allP||[]).map(p=>{
+    const gs = gsByUser[p.user_id];
+    const countryInfo = p.country ? (COUNTRIES.find(c=>c.id===p.country) || {flag:'🌍', name:p.country}) : null;
+    const countryTxt = countryInfo ? `${countryInfo.flag} ${escapeHtml(countryInfo.name)}` : 'sem país';
+    const gameTxt = gs ? `💰${fmt(gs.economy||0)} | 👥${fmt(gs.population||0)} | ⚔️${fmt(gs.army||0)}` : 'sem estado';
+    const elimTxt = gs?.eliminated ? ' 🏴 ELIMINADO' : '';
+    return `<div class="diplo-item" style="flex-wrap:wrap;gap:8px">
+      <div class="info" style="min-width:150px;flex:1 1 150px">
+        <div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${escapeHtml(p.nick||'?')} ${elimTxt}</div>
+        <div class="desc">${escapeHtml(p.email||'')}</div>
+        <div class="desc">${countryTxt} — ${gameTxt}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-direction:column">
+        <button class="action-btn" onclick="adminPickCountryForUser('${p.user_id}')">🔄 Trocar País</button>
+        <button class="action-btn danger" onclick="adminBanPlayer('${p.user_id}')">🚫 Banir</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  showModal('modal-admin', `<h3>👑 Painel Admin</h3>
+    <p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">Pedidos pendentes:</p>${list}
+    <p style="color:#8aa4c8;font-size:.8em;margin:12px 0 8px">Todos os jogadores:</p>${playersList}`);
+};
+
+adminBanPlayer = async function(userId){
+  const {data:p} = await sb.from('players').select('*').eq('user_id', userId).single();
+  const nick = p?.nick || 'Jogador';
+  if(!confirm(`⚠️ BANIR ${nick}?\n\nIsso vai:\n• Apagar TODO o progresso (economia, territórios, exército, construções)\n• Liberar o país antigo\n• O jogador volta do ZERO e escolhe um novo país`)) return;
+  try {
+    await sb.from('game_states').delete().eq('user_id', userId);
+    await sb.from('players').update({ country: null }).eq('user_id', userId);
+    toast(`🚫 ${nick} foi banido! Perdeu tudo e vai começar do zero.`);
+    openAdminPanel();
+  } catch(e){
+    toast("❌ Erro: " + e.message);
+  }
+};
 </script>
 </body>
 </html>
