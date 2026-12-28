@@ -2573,6 +2573,130 @@ confirmDonate = async function(){
 
   return _origConfirmDonateFix();
 };
+  // ============ ADMIN: TROCAR PAÍS E BANIR JOGADOR ============
+
+async function adminPickCountryForUser(userId, nick){
+  const {data:players} = await sb.from('players').select('*');
+  const taken = new Set((players||[]).filter(p => p.country && p.user_id !== userId).map(p => p.country));
+  const html = COUNTRIES.map(c => {
+    const isTaken = taken.has(c.id);
+    return `<button class="action-btn ${isTaken?'':'green'}" style="margin:4px;padding:8px 12px;font-size:.85em;${isTaken?'opacity:0.35;cursor:not-allowed;':''}" ${isTaken?'disabled':''} onclick="adminChangeCountry('${userId}','${nick}','${c.id}')">${c.flag} ${c.name}${isTaken?' 🚫':''}</button>`;
+  }).join('');
+  showModal('modal-admin-country', `<h3>🔄 Mudar país de ${nick}</h3>
+    <p style="font-size:.75em;color:#8aa4c8;margin-bottom:10px">Países ocupados ficam cinza. Trocar o país <b>reseta o progresso do jogador</b> (começa do zero com o novo país).</p>
+    <div style="display:flex;flex-wrap:wrap">${html}</div>`);
+}
+
+async function adminChangeCountry(userId, nick, newCountry){
+  try {
+    const c = COUNTRIES.find(x => x.id === newCountry);
+    if(!c){ toast("❌ País inválido"); return; }
+
+    const {data:existing} = await sb.from('players').select('*').eq('country', newCountry);
+    if(existing && existing.filter(p => p.user_id !== userId).length > 0){
+      toast("❌ País já está ocupado!"); return;
+    }
+    const {data:allGS} = await sb.from('game_states').select('*');
+    const terrConflict = (allGS||[]).some(g => g.user_id !== userId && (g.territories||[]).includes(newCountry));
+    if(terrConflict){ toast("❌ Esse território pertence a outro jogador!"); return; }
+
+    await sb.from('players').update({ country: newCountry }).eq('user_id', userId);
+    await sb.from('game_states').delete().eq('user_id', userId);
+
+    const cur = CURRENCIES[newCountry] || { name:"Dólar", symbol:"$", rate:1 };
+    const initialInventory = {};
+    (c.resources||[]).forEach(r => { initialInventory[r] = 100; });
+    if(!initialInventory.veiculos) initialInventory.veiculos = 20;
+
+    const initial = {
+      user_id: userId, country: newCountry, economy: c.eco, population: c.pop,
+      labor: Math.floor(c.pop*0.3), political: 100, army: 100,
+      tech_level: {soldier:0,tank:0,artillery:0,aa:0,heli:0,ship:0,jet:0,missile:0},
+      buildings: {capital:1,farm:1}, resources:{iron:0,gold:0,oil:0,coal:0,rare:0},
+      minerals_found:{}, minerals_discovered:{},
+      tax_rate:10, revolt_risk:0, defense:10, bank_money:0,
+      territories:[newCountry], puppets:[], allies:[], orgs:[], title:null,
+      battalions:[], controlled_by:null, puppet_tax:0.6,
+      truce_with:[], defense_pact:[], trade_deal:[],
+      wars_declared:[], ally_countries:[], eliminated:false,
+      military_bases:[], investments:[], received_investments:[], debt:0,
+      troop_movements:[], battle_fronts:[], inventory: initialInventory,
+      currency: cur.name, econ_rank:0,
+      game_date:{day:1,month:1,year:1}, turn_ready:false
+    };
+    await sb.from('game_states').upsert(initial, { onConflict: 'user_id' });
+
+    toast(`✅ ${nick} agora joga como ${c.flag} ${c.name}! Progresso resetado.`);
+    closeModal('modal-admin-country');
+    openAdminPanel();
+  } catch(e){
+    toast("❌ Erro: " + e.message);
+  }
+}
+
+async function adminBanPlayer(userId, nick){
+  if(!confirm(`⚠️ BANIR ${nick}?\n\nIsso vai:\n• Apagar todo o progresso (economia, territórios, exército, construções)\n• Liberar o país antigo\n• O jogador vai começar do ZERO quando voltar (precisa escolher um novo país)`)) return;
+  try {
+    await sb.from('game_states').delete().eq('user_id', userId);
+    await sb.from('players').update({ country: null }).eq('user_id', userId);
+    toast(`🚫 ${nick} foi banido! Perdeu tudo e vai começar do zero.`);
+    openAdminPanel();
+  } catch(e){
+    toast("❌ Erro: " + e.message);
+  }
+}
+
+// Sobrescreve openAdminPanel com os novos botões
+openAdminPanel = async function(){
+  const {data:reqs} = await sb.from('pending_requests').select('*').eq('status','pending');
+  const {data:allP} = await sb.from('players').select('*');
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const gsByUser = {};
+  (allGS||[]).forEach(g => { gsByUser[g.user_id] = g; });
+
+  const list = (reqs||[]).map(r=>`<div class="diplo-item"><div class="info"><div class="title">${r.nick}</div><div class="desc">${r.email}</div></div><div style="display:flex;gap:4px"><button class="action-btn green" onclick="approveReq(${r.id})">✓</button><button class="action-btn danger" onclick="denyReq(${r.id})">✕</button></div></div>`).join('')||'<p style="color:#8aa4c8">Nenhum pedido pendente.</p>';
+
+  const playersList = (allP||[]).map(p=>{
+    const gs = gsByUser[p.user_id];
+    const countryInfo = p.country ? (COUNTRIES.find(c=>c.id===p.country) || {flag:'🌍', name:p.country}) : null;
+    const countryTxt = countryInfo ? `${countryInfo.flag} ${countryInfo.name}` : 'sem país';
+    const gameTxt = gs ? `💰${fmt(gs.economy||0)} | 👥${fmt(gs.population||0)} | ⚔️${fmt(gs.army||0)}` : 'sem estado';
+    const elimTxt = gs?.eliminated ? ' 🏴 ELIMINADO' : '';
+    return `<div class="diplo-item" style="flex-wrap:wrap;gap:8px">
+      <div class="info" style="min-width:150px;flex:1 1 150px">
+        <div class="title"><span class="${p.online?'online-dot':'offline-dot'}"></span>${p.nick||'?'} ${elimTxt}</div>
+        <div class="desc">${p.email}</div>
+        <div class="desc">${countryTxt} — ${gameTxt}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-direction:column">
+        <button class="action-btn" onclick="adminPickCountryForUser('${p.user_id}','${p.nick||'?'}')">🔄 Trocar País</button>
+        <button class="action-btn danger" onclick="adminBanPlayer('${p.user_id}','${p.nick||'?'}')">🚫 Banir</button>
+      </div>
+    </div>`;
+  }).join('');
+
+  showModal('modal-admin', `<h3>👑 Painel Admin</h3>
+    <p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">Pedidos pendentes:</p>${list}
+    <p style="color:#8aa4c8;font-size:.8em;margin:12px 0 8px">Todos os jogadores:</p>${playersList}`);
+};
+
+// ============ AUTO-RELOAD QUANDO O ADMIN MUDA PAÍS OU BANE ============
+setInterval(async () => {
+  if(!user || !profile) return;
+  try {
+    const {data:gs} = await sb.from('game_states').select('id').eq('user_id', user.id).limit(1);
+    if((!gs || gs.length === 0) && gameState){
+      toast("🚫 Você foi resetado pelo admin. Recarregando...");
+      setTimeout(() => location.reload(), 2000);
+      return;
+    }
+    const {data:p} = await sb.from('players').select('country').eq('user_id', user.id).single();
+    if(p && profile && p.country !== profile.country){
+      toast("🔄 Seu país foi alterado pelo admin. Recarregando...");
+      setTimeout(() => location.reload(), 2000);
+    }
+  } catch(e){}
+}, 15000);
 </script>
 </body>
 </html>
