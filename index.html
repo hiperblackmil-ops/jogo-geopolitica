@@ -2552,6 +2552,490 @@ setInterval(()=>{
   });
   obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
 })();
+  // ============ PACOTE: ESTRUTURAS + ALIANÇAS + TÍTULOS + MINÉRIOS + REVOLTA ============
+(function(){
+  if(document.getElementById('fix-pkg-css')) return;
+  const st = document.createElement('style');
+  st.id = 'fix-pkg-css';
+  st.textContent = `
+    .map-structure.placing { cursor: crosshair; }
+    .revolt-danger { color: #ff5252 !important; animation: pulseRed 1s infinite; }
+    @keyframes pulseRed { 0%,100%{opacity:1} 50%{opacity:.5} }
+  `;
+  document.head.appendChild(st);
+})();
+
+// ---------- A) ESTRUTURAS COM LOCALIZAÇÃO ESCOLHIDA ----------
+window.pendingBuildType = null;
+
+const _origBuild = build;
+build = async function(id){
+  const b = BUILDINGS.find(x=>x.id===id);
+  if(!b || (gameState.economy||0) < b.cost){ toast("❌ Economia insuficiente"); return; }
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+  window.pendingBuildType = id;
+  closePanel('panel-build');
+  const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+  toast(`📍 Toque num território seu para colocar ${b.name} (você tem ${terrList.length})`);
+};
+
+const _origOnMapClickStruct = onMapClick;
+onMapClick = function(iso){
+  if(window.pendingBuildType){
+    const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+    if(!terrList.includes(iso)){ toast("❌ Só pode construir em territórios SEUS"); return; }
+    const type = window.pendingBuildType;
+    window.pendingBuildType = null;
+    placeStructureAt(type, iso);
+    return;
+  }
+  _origOnMapClickStruct(iso);
+};
+
+async function placeStructureAt(type, iso){
+  const b = BUILDINGS.find(x=>x.id===type);
+  if(!b || (gameState.economy||0) < b.cost){ toast("❌ Economia insuficiente"); return; }
+  const ctr = countryCenter(iso);
+  if(!ctr || (ctr.lat===0 && ctr.lng===0)){ toast("❌ Posição do território inválida"); return; }
+  const seed = Date.now() + Math.random()*1000;
+  const angle = (seed % 360) * Math.PI / 180;
+  const rad = 0.8 + (seed % 3) * 0.6;
+  const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+  const lng = ctr.lng + Math.cos(angle) * rad;
+  const newStruct = { id: Date.now() + Math.random(), type, iso, lat, lng };
+
+  gameState.economy -= b.cost;
+  gameState.buildings = Object.assign({}, gameState.buildings || {});
+  gameState.buildings[type] = (gameState.buildings[type]||0) + 1;
+  gameState.structure_positions = [...(gameState.structure_positions || []), newStruct];
+
+  if(type === 'capital'){ gameState.political += 2; }
+  if(type === 'factory'){ gameState.labor += 50; }
+  if(type === 'barracks'){
+    gameState.defense += 5;
+    const maxA = getMaxArmy();
+    if((gameState.army||0) < maxA) gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+  }
+  if(type === 'fortress'){ gameState.defense += 10; }
+  if(type === 'bank'){ gameState.economy += 100; }
+
+  await sb.from('game_states').update({
+    economy: gameState.economy, labor: gameState.labor,
+    political: gameState.political, defense: gameState.defense,
+    army: gameState.army, buildings: gameState.buildings,
+    structure_positions: gameState.structure_positions
+  }).eq('user_id', user.id);
+
+  toast(`✅ ${b.name} em ${iso}!`);
+  updateStats();
+  renderBuildContent();
+  await renderMapStructures();
+}
+
+function drawStructIcon(layer, pt, type, borderCol, owner, idx){
+  const icon = getStructIcon(type);
+  const gEl = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  gEl.setAttribute('class', 'map-structure');
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  circle.setAttribute('cx', pt.x); circle.setAttribute('cy', pt.y);
+  circle.setAttribute('r', 11); circle.setAttribute('fill', '#0a0e17');
+  circle.setAttribute('fill-opacity', '0.78'); circle.setAttribute('stroke', borderCol);
+  circle.setAttribute('stroke-width', '2');
+  gEl.appendChild(circle);
+  const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  txt.setAttribute('x', pt.x); txt.setAttribute('y', pt.y + 5);
+  txt.setAttribute('text-anchor', 'middle'); txt.setAttribute('font-size', '14');
+  txt.textContent = icon;
+  gEl.appendChild(txt);
+  gEl.onclick = (ev)=>{
+    ev.stopPropagation();
+    const bName = getStructName(type);
+    const ownerCo = COUNTRIES.find(c=>c.id===owner) || {flag:'🌍', name:owner};
+    toast(`${icon} ${bName} — ${ownerCo.flag} ${ownerCo.name}`);
+  };
+  layer.appendChild(gEl);
+}
+
+renderMapStructures = async function(){
+  const layer = document.querySelector('.structure-layer');
+  if(!layer || !mapBounds) return;
+  try {
+    const {data:allGS} = await sb.from('game_states').select('*');
+    layer.innerHTML = '';
+
+    (allGS||[]).forEach(g=>{
+      if(g.eliminated) return;
+      const borderCol = countryColor(g.country);
+      const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+      const buildCounts = g.buildings || {};
+      const maxByType = {};
+      Object.keys(buildCounts).forEach(k=>{ maxByType[k] = parseInt(buildCounts[k])||0; });
+
+      if(positions.length > 0){
+        const shownByType = {};
+        positions.forEach(s=>{
+          const allowed = maxByType[s.type] || 0;
+          shownByType[s.type] = (shownByType[s.type]||0) + 1;
+          if(shownByType[s.type] > allowed) return;
+          const pt = projectLatLng(s.lat, s.lng);
+          if(!pt) return;
+          drawStructIcon(layer, pt, s.type, borderCol, g.country);
+        });
+      }
+
+      // Fallback: mostra prédios sem structure_position (ex: construídos antes do update)
+      const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+      Object.keys(buildCounts).forEach(bId=>{
+        const total = parseInt(buildCounts[bId])||0;
+        const placed = (positions.filter(s=>s.type===bId)).length;
+        const missing = total - placed;
+        if(missing <= 0) return;
+        for(let n=0; n<missing; n++){
+          const tId = terrList[(placed + n) % terrList.length];
+          const ctr = countryCenter(tId);
+          if(!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+          const seed = hashCode(g.country + bId + n + "fb");
+          const angle = ((seed % 360) * Math.PI) / 180;
+          const rad = (1.2 + (seed % 4)) * 0.8;
+          const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+          const lng = ctr.lng + Math.cos(angle) * rad;
+          const pt = projectLatLng(lat, lng);
+          if(!pt) continue;
+          drawStructIcon(layer, pt, bId, borderCol, g.country);
+        }
+      });
+    });
+  } catch(e){ console.error('renderMapStructures fix', e); }
+};
+
+// Bombardeio remove da structure_positions também
+const _origExecuteBombingFix = executeBombing;
+executeBombing = async function(targetCountry, mode, buildingId){
+  const result = await _origExecuteBombingFix(targetCountry, mode, buildingId);
+  if(mode === 'building' && buildingId){
+    try {
+      const {data:owner} = await sb.from('game_states').select('*').eq('country', targetCountry).maybeSingle();
+      if(owner && Array.isArray(owner.structure_positions)){
+        const idx = owner.structure_positions.findIndex(s=>s.type===buildingId);
+        if(idx >= 0){
+          const newPositions = owner.structure_positions.slice();
+          newPositions.splice(idx, 1);
+          await sb.from('game_states').update({structure_positions: newPositions}).eq('country', targetCountry);
+          await renderMapStructures();
+        }
+      }
+    } catch(e){}
+  }
+  return result;
+};
+
+// ---------- B) TÍTULOS COM REQUISITOS ----------
+function titleRequirements(){
+  const terr = (gameState.territories||[]).length - 1; // descontando o país base
+  const allyCount = (gameState.allies||[]).length + (gameState.ally_countries||[]).length;
+  return {
+    conqueror: { ok: terr >= 3, need: `Conquiste 3 territórios (atual: ${Math.max(0,terr)})` },
+    emperor: { ok: terr >= 5, need: `Conquiste 5 territórios (atual: ${Math.max(0,terr)})` },
+    diplomat: { ok: allyCount >= 3, need: `Tenha 3 alianças (atual: ${allyCount})` },
+    tycoon: { ok: (gameState.economy||0) >= 10000, need: `Economia ≥ 10.000 (atual: ${fmt(gameState.economy||0)})` },
+    warlord: { ok: terr >= 10, need: `Conquiste 10 territórios (atual: ${Math.max(0,terr)})` },
+    puppetmaster: { ok: (gameState.puppets||[]).length >= 2, need: `Tenha 2 fantoches (atual: ${(gameState.puppets||[]).length})` },
+    peacekeeper: { ok: (gameState.truce_with||[]).length >= 3, need: `Faça 3 acordos de paz (atual: ${(gameState.truce_with||[]).length})` }
+  };
+}
+
+renderTitles = function(){
+  const list = document.getElementById('titles-list');
+  if(!list) return;
+  const reqs = titleRequirements();
+  list.innerHTML = TITLES.map(t=>{
+    const req = reqs[t.id] || { ok: false, need: 'Requisito desconhecido' };
+    const can = req.ok;
+    return `<div class="build-item" style="${can?'':'opacity:0.55'}">
+      <div class="info"><div class="title">${t.name} ${can?'✅':'🔒'}</div><div class="desc">${t.desc} — ${can?'Requisito cumprido':req.need}</div></div>
+      <button class="action-btn" ${can?'':'disabled'} onclick="equipTitle('${t.id}')">Equipar</button>
+    </div>`;
+  }).join('');
+};
+
+equipTitle = async function(id){
+  const reqs = titleRequirements();
+  const req = reqs[id];
+  if(!req || !req.ok){ toast(`🔒 ${req ? req.need : 'Requisito não cumprido'}`); return; }
+  gameState.title = id;
+  await sb.from('game_states').update({title:id}).eq('user_id',user.id);
+  toast("🏆 Título equipado!");
+  renderTitles();
+};
+
+// ---------- C) ALIANÇAS E ORGANIZAÇÕES COM MEMBROS + CONVITES ----------
+async function createAllianceFull(name, sigla, type, desc){
+  if(!name || !sigla){ toast("❌ Preencha nome e sigla"); return; }
+  const {data,error} = await sb.from('alliances').insert({
+    name, sigla, type, description: desc, founder_country: profile.country,
+    members: [profile.country]
+  }).select().single();
+  if(error){ toast("❌ Erro: "+error.message); return; }
+  const entry = `${sigla} - ${name} (${type})`;
+  gameState.allies = [...new Set([...(gameState.allies||[]), entry])];
+  await sb.from('game_states').update({allies:gameState.allies}).eq('user_id', user.id);
+  toast(`🤝 Aliança "${name}" criada!`);
+  closeModal('modal-ally');
+  renderDiplo();
+}
+
+async function createOrgFull(name, sigla, type, desc){
+  if(!name || !sigla){ toast("❌ Preencha nome e sigla"); return; }
+  const {data,error} = await sb.from('organizations').insert({
+    name, sigla, type, description: desc, founder_country: profile.country,
+    members: [profile.country]
+  }).select().single();
+  if(error){ toast("❌ Erro: "+error.message); return; }
+  const entry = `${sigla} - ${name} (${type})`;
+  gameState.orgs = [...new Set([...(gameState.orgs||[]), entry])];
+  await sb.from('game_states').update({orgs:gameState.orgs}).eq('user_id', user.id);
+  toast(`🏛️ Organização "${name}" criada!`);
+  closeModal('modal-org');
+  renderDiplo();
+}
+
+confirmAlly = async function(){
+  const name = document.getElementById('ally-name').value.trim();
+  const sigla = document.getElementById('ally-sigla').value.trim();
+  const desc = document.getElementById('ally-desc').value.trim();
+  const type = document.getElementById('ally-type').value;
+  await createAllianceFull(name, sigla, type, desc);
+};
+confirmOrg = async function(){
+  const name = document.getElementById('org-name').value.trim();
+  const sigla = document.getElementById('org-sigla').value.trim();
+  const desc = document.getElementById('org-desc').value.trim();
+  const type = document.getElementById('org-type').value;
+  await createOrgFull(name, sigla, type, desc);
+};
+
+async function openAllianceMembersModal(allianceId, kind){
+  const tbl = kind === 'org' ? 'organizations' : 'alliances';
+  const {data:al} = await sb.from(tbl).select('*').eq('id', allianceId).maybeSingle();
+  if(!al){ toast("❌ Não encontrada"); return; }
+  const members = al.members || [];
+  const {data:allGS} = await sb.from('game_states').select('*');
+  const memberInfo = members.map(cid=>{
+    const co = COUNTRIES.find(c=>c.id===cid) || {flag:'🌍', name:cid};
+    return `<div class="build-item"><div class="info"><div class="title">${co.flag} ${co.name}</div></div></div>`;
+  }).join('') || '<p style="color:#8aa4c8">Só o fundador por enquanto.</p>';
+
+  const others = (allGS||[]).filter(g=>g.country !== profile.country && !g.eliminated && !members.includes(g.country));
+  const inviteOpts = others.map(g=>{
+    const co = COUNTRIES.find(c=>c.id===g.country) || {flag:'🌍', name:g.country};
+    return `<button class="action-btn" style="margin:3px;padding:6px 10px;font-size:.8em" onclick="inviteToAlliance('${tbl}','${al.id}','${g.country}')">${co.flag} ${co.name}</button>`;
+  }).join('');
+
+  const isMine = al.founder_country === profile.country;
+  let html = `<h3>${kind === 'org' ? '🏛️' : '🤝'} ${al.name} (${al.sigla})</h3>
+    <p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">${escapeHtml(al.description || '')}</p>
+    <p style="color:#8aa4c8;font-size:.8em;margin:8px 0 6px">Membros (${members.length}):</p>
+    ${memberInfo}`;
+  if(isMine && others.length > 0){
+    html += `<p style="color:#8aa4c8;font-size:.8em;margin:12px 0 6px">Convidar país:</p><div>${inviteOpts}</div>`;
+  }
+  if(members.includes(profile.country)){
+    html += `<button class="btn-ghost" style="margin-top:10px" onclick="leaveAlliance('${tbl}','${al.id}')">🚪 Sair</button>`;
+  }
+  showModal('modal-alliance-members', html);
+}
+
+async function inviteToAlliance(tbl, allianceId, targetCountry){
+  const {data:al} = await sb.from(tbl).select('*').eq('id', allianceId).maybeSingle();
+  if(!al) return;
+  const {error} = await sb.from('proposals').insert({
+    type: 'alliance_invite',
+    from_country: profile.country,
+    from_nick: profile.nick,
+    to_country: targetCountry,
+    payload: { alliance_id: allianceId, kind: tbl === 'organizations' ? 'org' : 'alliance' },
+    status: 'pending'
+  });
+  if(error){ toast("❌ Erro: "+error.message); return; }
+  toast(`📨 Convite enviado para ${targetCountry}!`);
+  closeModal('modal-alliance-members');
+}
+
+async function leaveAlliance(tbl, allianceId){
+  const {data:al} = await sb.from(tbl).select('*').eq('id', allianceId).maybeSingle();
+  if(!al) return;
+  const newMembers = (al.members||[]).filter(c=>c!==profile.country);
+  await sb.from(tbl).update({members: newMembers}).eq('id', allianceId);
+  const entry = `${al.sigla} - ${al.name} (${al.type})`;
+  if(tbl === 'organizations'){
+    gameState.orgs = (gameState.orgs||[]).filter(o=>o!==entry);
+    await sb.from('game_states').update({orgs:gameState.orgs}).eq('user_id', user.id);
+  } else {
+    gameState.allies = (gameState.allies||[]).filter(a=>a!==entry);
+    await sb.from('game_states').update({allies:gameState.allies}).eq('user_id', user.id);
+  }
+  toast("🚪 Você saiu.");
+  closeModal('modal-alliance-members');
+  renderDiplo();
+}
+
+// Aceitar convite de aliança
+const _origRespondProposalFix = respondProposal;
+respondProposal = async function(id, decision){
+  const {data:p} = await sb.from('proposals').select('*').eq('id',id).maybeSingle();
+  if(!p) { toast("❌ Pedido não encontrado"); return; }
+  if(p.status !== 'pending'){ toast("❌ Já respondido"); return; }
+  if(p.type === 'alliance_invite'){
+    if(decision === 'denied'){
+      await sb.from('proposals').update({status:'denied'}).eq('id',id);
+      toast("❌ Convite negado");
+      openProposalsPanel();
+      return;
+    }
+    const tbl = p.payload.kind === 'org' ? 'organizations' : 'alliances';
+    const {data:al} = await sb.from(tbl).select('*').eq('id', p.payload.alliance_id).maybeSingle();
+    if(!al){ toast("❌ Aliança não existe mais"); return; }
+    const members = [...new Set([...(al.members||[]), profile.country])];
+    await sb.from(tbl).update({members}).eq('id', p.payload.alliance_id);
+
+    const {data:founder} = await sb.from('game_states').select('*').eq('country', al.founder_country).maybeSingle();
+    if(founder){
+      const fAlly = [...new Set([...(founder.ally_countries||[]), profile.country])];
+      await sb.from('game_states').update({ally_countries: fAlly}).eq('country', al.founder_country);
+    }
+    const myAlly = [...new Set([...(gameState.ally_countries||[]), al.founder_country])];
+    gameState.ally_countries = myAlly;
+    const entry = `${al.sigla} - ${al.name} (${al.type})`;
+    if(tbl === 'organizations'){
+      gameState.orgs = [...new Set([...(gameState.orgs||[]), entry])];
+      await sb.from('game_states').update({orgs:gameState.orgs, ally_countries:myAlly}).eq('user_id', user.id);
+    } else {
+      gameState.allies = [...new Set([...(gameState.allies||[]), entry])];
+      await sb.from('game_states').update({allies:gameState.allies, ally_countries:myAlly}).eq('user_id', user.id);
+    }
+    toast(`✅ Você entrou em "${al.name}"!`);
+    await sb.from('proposals').update({status:'accepted'}).eq('id',id);
+    openProposalsPanel();
+    return;
+  }
+  return _origRespondProposalFix(id, decision);
+};
+
+// Mostrar membros e convites na aba Alianças/Organizações
+const _origRenderDiploPkg = renderDiplo;
+renderDiplo = async function(){
+  await _origRenderDiploPkg();
+  if(currentDiploTab === 'alliances' || currentDiploTab === 'orgs'){
+    const c = document.getElementById('diplo-content');
+    if(!c) return;
+    const tbl = currentDiploTab === 'orgs' ? 'organizations' : 'alliances';
+    const {data:list} = await sb.from(tbl).select('*').order('created_at',{ascending:false});
+    if(!list || list.length === 0) return;
+    let html = `<p style="color:#8aa4c8;font-size:.8em;margin-bottom:8px">Todas as ${currentDiploTab === 'orgs' ? 'organizações' : 'alianças'} no jogo:</p>`;
+    html += list.map(al=>{
+      const members = (al.members||[]).length;
+      const mine = (al.members||[]).includes(profile.country);
+      return `<div class="diplo-item">
+        <div class="info"><div class="title">${currentDiploTab === 'orgs' ? '🏛️' : '🤝'} ${escapeHtml(al.name)} (${escapeHtml(al.sigla)}) ${mine?'✅':''}</div><div class="desc">${escapeHtml(al.type||'')} · ${members} membro${members>1?'s':''} · Fundador: ${al.founder_country}</div></div>
+        <button class="action-btn" onclick="openAllianceMembersModal(${al.id},'${currentDiploTab === 'orgs' ? 'org' : 'alliance'}')">Ver / Convidar</button>
+      </div>`;
+    }).join('');
+    c.innerHTML = html;
+  }
+};
+
+// ---------- D) MINÉRIOS: +50 NO INVENTÁRIO AO DESCOBRIR ----------
+const _origProspectMineralFix = prospectMineral;
+prospectMineral = async function(){
+  if((gameState.economy||0) < 200){ toast("❌ Precisa de 200 de economia"); return; }
+  const all = myCountry?.resources || [];
+  const disc = gameState.minerals_discovered || {};
+  const missing = all.filter(r => !disc[r]);
+  if(missing.length === 0){ toast("✅ Todos os minérios já descobertos!"); return; }
+  gameState.economy -= 200;
+  const found = missing[Math.floor(Math.random()*missing.length)];
+  disc[found] = true;
+  gameState.minerals_discovered = disc;
+  const inv = Object.assign({}, gameState.inventory || {});
+  inv[found] = (parseInt(inv[found])||0) + 50;
+  gameState.inventory = inv;
+  await sb.from('game_states').update({economy:gameState.economy, minerals_discovered:disc, inventory:inv}).eq('user_id',user.id);
+  toast(`⛏️ ${found} descoberto! +50 no estoque. Venda em Diplomacia → Estoque.`);
+  updateStats();
+  renderBuildContent();
+};
+
+// Aviso no painel de Minérios sobre onde vender
+const _origRenderBuildContentPkg = renderBuildContent;
+renderBuildContent = function(){
+  _origRenderBuildContentPkg();
+  if(currentBuildTab === 'mine'){
+    const c = document.getElementById('build-content');
+    if(c && !document.getElementById('mine-hint')){
+      const div = document.createElement('div');
+      div.id = 'mine-hint';
+      div.style.cssText = 'background:rgba(79,172,254,.1);border:1px solid #4facfe;border-radius:10px;padding:10px;margin-bottom:10px;font-size:.8em;color:#b8d4f0';
+      div.innerHTML = '💡 Minérios descobertos vão pro seu <b>Estoque</b> e podem ser vendidos em <b>Diplomacia → Estoque</b> ou direto pelo botão <b>📦 Vender</b> em cada país. A fazenda 🌾 produz soja e trigo automaticamente.';
+      c.insertBefore(div, c.firstChild);
+    }
+  }
+};
+
+// ---------- E) REVOLTA EM TEMPO REAL NA BARRA ----------
+(function addRevoltStat(){
+  const bar = document.querySelector('.topbar');
+  if(!bar || document.getElementById('st-revolt')) return;
+  const div = document.createElement('div');
+  div.className = 'stat';
+  div.id = 'st-revolt-box';
+  div.style.cursor = 'pointer';
+  div.innerHTML = '<span class="label">🔥 Revolta</span><span class="value" id="st-revolt">0%</span>';
+  bar.appendChild(div);
+})();
+
+const _origUpdateStatsPkg = updateStats;
+updateStats = function(){
+  _origUpdateStatsPkg();
+  const el = document.getElementById('st-revolt');
+  if(el){
+    const rev = parseInt(gameState?.revolt_risk) || 0;
+    el.textContent = rev + '%';
+    el.classList.toggle('revolt-danger', rev >= 50);
+  }
+};
+
+// ---------- F) BOTÃO DE ESTOQUE NA BARRA SUPERIOR ----------
+(function addStockBtn(){
+  const bar = document.querySelector('.topbar');
+  if(!bar || document.getElementById('stock-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'stock-btn';
+  btn.className = 'stat';
+  btn.style.cursor = 'pointer';
+  btn.innerHTML = '<span class="label">📦 Estoque</span><span class="value">Ver</span>';
+  btn.onclick = ()=>{
+    openPanel('panel-diplo');
+    currentDiploTab = 'inventory';
+    document.querySelectorAll('#panel-diplo .tab').forEach((t,i)=>t.classList.toggle('active', i===4));
+    renderDiplo();
+  };
+  bar.appendChild(btn);
+})();
+
+// Atualiza títulos e revolta a cada 15s (realtime já roda, isso garante a UI)
+setInterval(()=>{
+  try { if(typeof updateStats === 'function') updateStats(); } catch(e){}
+  if(document.getElementById('panel-titles')?.classList.contains('open')){
+    try { renderTitles(); } catch(e){}
+  }
+}, 15000);
+
+// Renderiza títulos ao abrir o painel
+const _origOpenPanelPkg = openPanel;
+openPanel = function(id, btn){
+  _origOpenPanelPkg(id, btn);
+  if(id === 'panel-titles') renderTitles();
+};
 </script>
 </body>
 </html>
