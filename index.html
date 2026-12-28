@@ -2495,6 +2495,63 @@ setInterval(()=>{
     renderBuildContent();
   }
 }, 1000);
+  // ============ FIX: BARRA INFERIOR SUMINDO NO CELULAR ============
+(function(){
+  if(document.getElementById('fix-bottom-nav-css')) return;
+  const st = document.createElement('style');
+  st.id = 'fix-bottom-nav-css';
+  st.textContent = `
+    html, body { height: 100% !important; overflow: hidden !important; }
+    #app {
+      height: 100vh !important;
+      height: 100dvh !important;
+      max-height: 100dvh !important;
+      overflow: hidden !important;
+    }
+    #game-ui {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      height: auto !important;
+      overflow: hidden !important;
+    }
+    .main-area {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+    }
+    .bottom-nav {
+      flex-shrink: 0 !important;
+      display: flex !important;
+      position: relative !important;
+      z-index: 999 !important;
+      padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+      background: #121a2a !important;
+    }
+  `;
+  document.head.appendChild(st);
+
+  function fixAppHeight(){
+    const app = document.getElementById('app');
+    if(!app) return;
+    const h = (window.visualViewport && window.visualViewport.height) ? window.visualViewport.height : window.innerHeight;
+    app.style.height = h + 'px';
+    app.style.maxHeight = h + 'px';
+  }
+  window.addEventListener('resize', fixAppHeight);
+  window.addEventListener('orientationchange', fixAppHeight);
+  if(window.visualViewport) window.visualViewport.addEventListener('resize', fixAppHeight);
+  setInterval(fixAppHeight, 1000);
+  fixAppHeight();
+
+  // Garante que a barra de baixo esteja sempre no DOM quando o jogo abrir
+  const obs = new MutationObserver(()=>{
+    const gui = document.getElementById('game-ui');
+    if(gui && gui.style.display === 'flex'){
+      const nav = document.querySelector('.bottom-nav');
+      if(nav) nav.style.display = 'flex';
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+})();
 </script>
 </body>
 </html>
