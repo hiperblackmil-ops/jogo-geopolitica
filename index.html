@@ -2536,6 +2536,43 @@ renderArmy = function(){
     }
   }
 };
+  // ============ CORREÇÃO: DOAR MÃO DE OBRA E PODER POLÍTICO DE VERDADE ============
+const _origConfirmDonateFix = confirmDonate;
+confirmDonate = async function(){
+  const amt = parseInt(document.getElementById('donate-amount').value);
+  const type = document.getElementById('donate-type').value;
+  const targetId = donateTargetId;
+
+  if(type === 'labor'){
+    if(!amt || amt <= 0){ toast("❌ Valor inválido"); return; }
+    if((gameState.labor||0) < amt){ toast("❌ Sem mão de obra"); return; }
+    gameState.labor -= amt;
+    const {data:tg} = await sb.from('game_states').select('*').eq('country', targetId).single();
+    if(tg){
+      await sb.from('game_states').update({ labor: (tg.labor||0) + amt }).eq('country', targetId);
+    }
+    await sb.from('game_states').update({ labor: gameState.labor }).eq('user_id', user.id);
+    closeModal('modal-donate'); updateStats();
+    toast(`🔨 ${amt} de mão de obra enviada!`);
+    return;
+  }
+
+  if(type === 'political'){
+    if(!amt || amt <= 0){ toast("❌ Valor inválido"); return; }
+    if((gameState.political||0) < amt){ toast("❌ Sem poder político"); return; }
+    gameState.political -= amt;
+    const {data:tg} = await sb.from('game_states').select('*').eq('country', targetId).single();
+    if(tg){
+      await sb.from('game_states').update({ political: (tg.political||0) + amt }).eq('country', targetId);
+    }
+    await sb.from('game_states').update({ political: gameState.political }).eq('user_id', user.id);
+    closeModal('modal-donate'); updateStats();
+    toast(`🏛️ ${amt} de poder político enviado!`);
+    return;
+  }
+
+  return _origConfirmDonateFix();
+};
 </script>
 </body>
 </html>
