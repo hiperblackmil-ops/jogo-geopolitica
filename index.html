@@ -2419,6 +2419,82 @@ function startRealtimeUpdate(){
     document.querySelectorAll('#modal-admin').forEach(m=>m.classList.remove('open'));
   }
 })();
+  // ============ CORREÇÃO: COOLDOWN NA COLETA DE IMPOSTOS ============
+const TAX_COOLDOWN_MS = 30 * 60 * 1000; // 30 min = 1 mês de jogo
+
+function getTaxCooldownRemaining(){
+  const last = parseInt(gameState?.last_tax_collect) || 0;
+  const elapsed = Date.now() - last;
+  const remaining = TAX_COOLDOWN_MS - elapsed;
+  return remaining > 0 ? remaining : 0;
+}
+
+collectTax = async function(){
+  if(gameState.eliminated){ toast("🏴 Você foi eliminado"); return; }
+
+  const remaining = getTaxCooldownRemaining();
+  if(remaining > 0){
+    const min = Math.floor(remaining / 60000);
+    const sec = Math.floor((remaining % 60000) / 1000);
+    toast(`⏳ Aguarde ${min}:${String(sec).padStart(2,'0')} para arrecadar novamente`);
+    return;
+  }
+
+  const tax = gameState.tax_rate || 10;
+  const gain = Math.floor(((gameState.population||0)/1000000) * tax * 1.5);
+  gameState.economy = (gameState.economy||0) + gain;
+  gameState.last_tax_collect = Date.now();
+
+  if((gameState.revolt_risk||0) > 70 && Math.random() < 0.5){
+    gameState.population = Math.max(0, (gameState.population||0) - Math.floor((gameState.population||0)*0.01));
+    gameState.economy = Math.max(0, gameState.economy - Math.floor(gain*0.5));
+    toast("🔥 REVOLTA! População e economia caíram!");
+  } else {
+    toast(`💰 +${fmt(gain)} de impostos`);
+  }
+
+  await sb.from('game_states').update({
+    economy: gameState.economy,
+    population: gameState.population,
+    revolt_risk: gameState.revolt_risk,
+    last_tax_collect: gameState.last_tax_collect
+  }).eq('user_id', user.id);
+
+  updateStats();
+  renderBuildContent();
+};
+
+// Mostra o cooldown no botão "Arrecadar"
+const _origRenderBuildContentFix = renderBuildContent;
+renderBuildContent = function(){
+  _origRenderBuildContentFix();
+  if(currentBuildTab !== 'tax') return;
+  const c = document.getElementById('build-content');
+  if(!c) return;
+  c.querySelectorAll('button').forEach(btn=>{
+    if(btn.textContent.includes('Arrecadar') || btn.textContent.includes('⏳')){
+      const remaining = getTaxCooldownRemaining();
+      if(remaining > 0){
+        const min = Math.floor(remaining / 60000);
+        const sec = Math.floor((remaining % 60000) / 1000);
+        btn.disabled = true;
+        btn.textContent = `⏳ ${min}:${String(sec).padStart(2,'0')}`;
+        btn.style.opacity = '0.5';
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Arrecadar';
+        btn.style.opacity = '1';
+      }
+    }
+  });
+};
+
+// Atualiza o cronômetro a cada segundo enquanto a aba Impostos estiver aberta
+setInterval(()=>{
+  if(currentBuildTab === 'tax' && document.getElementById('panel-build')?.classList.contains('open')){
+    renderBuildContent();
+  }
+}, 1000);
 </script>
 </body>
 </html>
