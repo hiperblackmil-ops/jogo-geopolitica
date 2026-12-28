@@ -2303,6 +2303,73 @@ function startRealtimeUpdate(){
   }
   checkAdmin();
 })();
+  // ============ HOTFIX EMERGÊNCIA: TRAVA RELOAD E LOOP ============
+(function(){
+  let lastReload = 0;
+  const _nativeReload = window.location.reload.bind(window.location);
+  window.location.reload = function(){
+    const now = Date.now();
+    if(now - lastReload < 5000) return;
+    lastReload = now;
+    _nativeReload();
+  };
+
+  if(typeof realtimeInterval !== 'undefined' && realtimeInterval){
+    clearInterval(realtimeInterval);
+    realtimeInterval = null;
+  }
+
+  window.startRealtimeUpdate = function(){
+    if(window.__rtHotfix) return;
+    window.__rtHotfix = setInterval(async ()=>{
+      if(!user || !profile || !gameState) return;
+      try {
+        const {data:gs} = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+        if(gs){ gameState = gs; if(typeof updateStats==='function') updateStats(); if(typeof applyDate==='function') applyDate(); }
+        if(typeof renderMap === 'function') await renderMap();
+        if(document.getElementById('panel-diplo')?.classList.contains('open') && typeof renderDiplo==='function') await renderDiplo();
+        if(document.getElementById('panel-army')?.classList.contains('open') && typeof renderArmy==='function') renderArmy();
+        if(document.getElementById('panel-build')?.classList.contains('open') && typeof renderBuildContent==='function') renderBuildContent();
+      } catch(e){}
+    }, 15000);
+  };
+
+  window.enterGame = async function(){
+    try {
+      if(typeof ensureAllCountries === 'function') await ensureAllCountries();
+      document.getElementById('screen-home')?.classList.remove('active');
+      document.getElementById('screen-auth')?.classList.remove('active');
+      document.getElementById('screen-wait')?.classList.remove('active');
+      document.getElementById('screen-select')?.classList.remove('active');
+      const gui = document.getElementById('game-ui');
+      if(gui) gui.style.display = 'flex';
+
+      if(!profile || !profile.country || !user){
+        showScreen('screen-select'); await renderCountries(); return;
+      }
+
+      let {data:gs} = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+      if(!gs){
+        await createInitialState(profile.country);
+        const res = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+        gs = res.data;
+      }
+      if(!gs){ toast("❌ Erro ao carregar estado. Recarregue e escolha o país."); return; }
+      gameState = gs;
+      myCountry = COUNTRIES.find(c=>c.id===profile.country) || COUNTRIES[0];
+      if(typeof renderMap === 'function') await renderMap();
+      if(typeof updateStats === 'function') updateStats();
+      if(typeof renderBuildContent === 'function') renderBuildContent();
+      if(typeof startTurnTimer === 'function') startTurnTimer();
+      if(typeof applyDate === 'function') applyDate();
+      if(typeof renderTitles === 'function') renderTitles();
+      if(typeof startOnlineHeartbeat === 'function') startOnlineHeartbeat();
+      if(typeof checkAdmin === 'function') checkAdmin();
+      if(typeof startChat === 'function') startChat();
+      window.startRealtimeUpdate();
+    } catch(e){ console.error(e); }
+  };
+})();
 </script>
 </body>
 </html>
