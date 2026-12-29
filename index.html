@@ -3240,6 +3240,488 @@ selectBattalion = function(i){
   toast(`✅ Batalhão ${i+1} selecionado! Toque num território do mapa.`);
   closePanel('panel-army');
 };
+  // ============ BLOCO 2: BATALHAS AO VIVO NO MAPA ============
+(function(){
+  if(window.__bloco2Init) return;
+  window.__bloco2Init = true;
+  window.__activeBattles = [];
+  window.__battleLocks = {};
+
+  if(!document.getElementById('bloco2-css')){
+    const st = document.createElement('style');
+    st.id = 'bloco2-css';
+    st.textContent = `
+      @keyframes armyBattlePulse { 0%,100%{filter:drop-shadow(0 0 6px #ff5252)} 50%{filter:drop-shadow(0 0 14px #ff1744)} }
+      .army-marker.in-battle circle:first-child { animation: armyBattlePulse .6s infinite; stroke: #ff1744 !important; stroke-width: 3 !important; }
+      .battle-banner { position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+        background: rgba(183,28,28,.95); color: #fff; padding: 6px 14px; border-radius: 20px;
+        font-size: .8em; font-weight: 700; z-index: 40; box-shadow: 0 4px 14px rgba(0,0,0,.5);
+        border: 1px solid #ff5252; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function battleKey(a,b){ a=String(a); b=String(b); return a<b ? a+'_'+b : b+'_'+a; }
+
+  function distKm2(lat1,lng1,lat2,lng2){
+    const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLng=(lng2-lng1)*Math.PI/180;
+    const a=Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)**2;
+    return 2*R*Math.asin(Math.sqrt(a));
+  }
+
+  function posFromMarch(m, now){
+    const from = countryCenter(m.from_country), to = countryCenter(m.dest_country);
+    const total = Math.max(1, m.arrive_at - m.start_at);
+    const p = Math.max(0, Math.min(1, (now - m.start_at) / total));
+    return { lat: from.lat + (to.lat - from.lat) * p, lng: from.lng + (to.lng - from.lng) * p };
+  }
+  function posFromBat(g, idx){
+    const ctr = countryCenter(g.country);
+    if(!ctr) return {lat:0,lng:0};
+    const angle = (idx*137.5)*Math.PI/180, rad = 1.5 + (idx*1.2);
+    return { lat: ctr.lat + Math.sin(angle)*rad*0.7, lng: ctr.lng + Math.cos(angle)*rad };
+  }
+
+  function battleLookup(country, type, id, idx){
+    for(const b of window.__activeBattles){
+      if(!b.active) continue;
+      if(country === b.myCountry && type === b.myType && (String(id) === String(b.myId) || idx === b.myIdx)) return { battle: b, side: 'my' };
+      if(country === b.enemyCountry && type === b.enemyType && (String(id) === String(b.enemyId) || idx === b.enemyIdx)) return { battle: b, side: 'enemy' };
+    }
+    return null;
+  }
+
+  // Substitui renderArmyMarkers pra refletir números em tempo real da batalha
+  window.renderArmyMarkers = async function(){
+    if(!gameState || !profile) return;
+    const layer = document.querySelector('.army-layer');
+    if(!layer || !mapBounds) return;
+    layer.innerHTML = '';
+    const {data:allGS} = await sb.from('game_states').select('*');
+    if(!allGS) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const mk = (tag,a)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);return e;};
+
+    function drawSoldier(color, isTank){
+      const g = document.createElementNS(NS,'g');
+      if(isTank){
+        g.appendChild(mk('rect',{x:-11,y:-3,width:22,height:9,fill:color,rx:2}));
+        g.appendChild(mk('rect',{x:-3,y:-8,width:7,height:5,fill:color,rx:1}));
+        g.appendChild(mk('rect',{x:-9,y:6,width:18,height:3,fill:'#0a0e17'}));
+        g.appendChild(mk('line',{x1:10,y1:-2,x2:16,y2:-5,stroke:color,'stroke-width':2}));
+      } else {
+        g.appendChild(mk('circle',{cx:0,cy:-8,r:3.5,fill:color}));
+        g.appendChild(mk('rect',{x:-4,y:-4,width:8,height:9,fill:color,rx:1}));
+        g.appendChild(mk('line',{x1:-4,y1:-1,x2:-9,y2:3,stroke:color,'stroke-width':2}));
+        g.appendChild(mk('line',{x1:4,y1:-1,x2:9,y2:3,stroke:color,'stroke-width':2}));
+        g.appendChild(mk('line',{x1:-2,y1:5,x2:-2,y2:11,stroke:color,'stroke-width':2}));
+        g.appendChild(mk('line',{x1:2,y1:5,x2:2,y2:11,stroke:color,'stroke-width':2}));
+      }
+      return g;
+    }
+
+    function drawMarker(pos, soldiers, tanks, color, isMine, inBattle, key){
+      const pt = projectLatLng(pos.lat, pos.lng);
+      if(!pt) return;
+      const g = document.createElementNS(NS,'g');
+      g.setAttribute('class','army-marker'+(inBattle?' in-battle':''));
+      g.setAttribute('transform',`translate(${pt.x},${pt.y})`);
+      const bg = mk('circle',{cx:0,cy:0,r:14,fill:'#0a0e17','fill-opacity':'0.9',stroke:color,'stroke-width':'2'});
+      g.appendChild(bg);
+      g.appendChild(drawSoldier(color, tanks > soldiers*0.1));
+      const total = soldiers||0;
+      const label = total>=1000 ? (total/1000).toFixed(1)+'k' : String(total);
+      const badge = mk('rect',{x:-13,y:14,width:26,height:10,rx:3,fill:inBattle?'#ff1744':color});
+      g.appendChild(badge);
+      const txt = mk('text',{x:0,y:21.5,'text-anchor':'middle','font-size':'8','font-weight':'700',fill:'#0a0e17'});
+      txt.textContent = label;
+      g.appendChild(txt);
+      if(inBattle){
+        const bt = mk('text',{x:0,y:-19,'text-anchor':'middle','font-size':'14',fill:'#ff5252'});
+        bt.textContent = '⚔️';
+        g.appendChild(bt);
+      }
+      layer.appendChild(g);
+    }
+
+    const now = Date.now();
+    allGS.forEach(g=>{
+      if(g.eliminated) return;
+      const isMine = g.country === profile.country;
+      const ally = isAlly(g.country);
+      const color = isMine ? '#00c853' : (ally ? '#00bcd4' : '#ff5252');
+      const bats = g.battalions||[];
+      bats.forEach((b, idx)=>{
+        const lookup = battleLookup(g.country, 'battalion', b.name, idx);
+        let soldiers = parseInt(b.soldiers)||0, tanks = parseInt(b.tanks)||0;
+        if(lookup){
+          soldiers = lookup.side==='my' ? lookup.battle.mySoldiers : lookup.battle.enemySoldiers;
+          tanks = lookup.side==='my' ? lookup.battle.myTanks : lookup.battle.enemyTanks;
+          if(soldiers + tanks <= 0) return;
+        }
+        drawMarker(posFromBat(g, idx), soldiers, tanks, color, isMine, !!lookup, lookup ? lookup.battle.key : '');
+      });
+      (g.troop_movements||[]).forEach(m=>{
+        const lookup = battleLookup(g.country, 'march', m.id, -1);
+        let soldiers = parseInt(m.soldiers)||0, tanks = parseInt(m.tanks)||0;
+        if(lookup){
+          soldiers = lookup.side==='my' ? lookup.battle.mySoldiers : lookup.battle.enemySoldiers;
+          tanks = lookup.side==='my' ? lookup.battle.myTanks : lookup.battle.enemyTanks;
+          if(soldiers + tanks <= 0) return;
+        }
+        drawMarker(posFromMarch(m, now), soldiers, tanks, color, isMine, !!lookup, lookup ? lookup.battle.key : '');
+      });
+    });
+
+    // Banner de batalha
+    let banner = document.getElementById('battle-banner');
+    if(window.__activeBattles.length > 0){
+      if(!banner){
+        banner = document.createElement('div');
+        banner.id = 'battle-banner';
+        banner.className = 'battle-banner';
+        const ma = document.querySelector('.main-area');
+        if(ma) ma.appendChild(banner);
+      }
+      const b = window.__activeBattles[0];
+      banner.textContent = `⚔️ BATALHA: ${b.mySoldiers} vs ${b.enemySoldiers}`;
+    } else if(banner){
+      banner.remove();
+    }
+  };
+
+  async function detectBattles(){
+    if(!gameState || !profile || !user) return;
+    if(mapDragging) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS) return;
+      const now = Date.now();
+      const myMoves = (gameState.troop_movements||[]).map(m=>({type:'march', data:m, id:m.id, pos:posFromMarch(m, now)}));
+      const myBatts = (gameState.battalions||[]).map((b, idx)=>({type:'battalion', data:b, id:b.name, idx, pos:posFromBat(gameState, idx)}));
+
+      const enemies = [];
+      allGS.forEach(g=>{
+        if(g.country === profile.country || g.eliminated) return;
+        if(!isAtWar(g.country)) return;
+        (g.battalions||[]).forEach((b, idx)=>{
+          enemies.push({type:'battalion', data:b, country:g.country, id:b.name, idx, pos:posFromBat(g, idx)});
+        });
+        (g.troop_movements||[]).forEach(m=>{
+          enemies.push({type:'march', data:m, country:g.country, id:m.id, idx:-1, pos:posFromMarch(m, now)});
+        });
+      });
+
+      [...myMoves, ...myBatts].forEach(my=>{
+        enemies.forEach(en=>{
+          const d = distKm2(my.pos.lat, my.pos.lng, en.pos.lat, en.pos.lng);
+          if(d > 200) return;
+          const key = battleKey(my.id, en.id);
+          if(window.__battleLocks[key]) return;
+          window.__battleLocks[key] = true;
+          startBattle(key, my, en);
+        });
+      });
+    } catch(e){ console.error('detectBattles', e); }
+  }
+
+  function startBattle(key, mine, enemy){
+    const mySoldiers = parseInt(mine.data.soldiers)||0;
+    const myTanks = parseInt(mine.data.tanks)||0;
+    const enSoldiers = parseInt(enemy.data.soldiers)||0;
+    const enTanks = parseInt(enemy.data.tanks)||0;
+    if(mySoldiers + myTanks <= 0 || enSoldiers + enTanks <= 0){ delete window.__battleLocks[key]; return; }
+    const battle = {
+      key, active: true, startedAt: Date.now(),
+      myType: mine.type, myId: mine.id, myIdx: mine.idx, myCountry: profile.country,
+      enemyType: enemy.type, enemyId: enemy.id, enemyIdx: enemy.idx, enemyCountry: enemy.country,
+      mySoldiers, myTanks, enemySoldiers: enSoldiers, enemyTanks: enTanks,
+      myPos: mine.pos, enemyPos: enemy.pos,
+      lat: (mine.pos.lat + enemy.pos.lat)/2, lng: (mine.pos.lng + enemy.pos.lng)/2,
+      tickInterval: null
+    };
+    window.__activeBattles.push(battle);
+    toast(`⚔️ BATALHA! ${mySoldiers} vs ${enSoldiers}`);
+
+    battle.tickInterval = setInterval(async ()=>{
+      if(!battle.active) return;
+      const myPower = battle.mySoldiers*2 + battle.myTanks*10;
+      const enPower = battle.enemySoldiers*2 + battle.enemyTanks*10;
+      if(myPower + enPower <= 0){ endBattle(battle, 'draw'); return; }
+      const dmgBase = 20;
+      const myLoss = Math.max(1, Math.floor(dmgBase * enPower / Math.max(1, myPower)));
+      const enLoss = Math.max(1, Math.floor(dmgBase * myPower / Math.max(1, enPower)));
+      battle.mySoldiers = Math.max(0, battle.mySoldiers - myLoss);
+      battle.enemySoldiers = Math.max(0, battle.enemySoldiers - enLoss);
+      await window.renderArmyMarkers();
+      if(battle.mySoldiers <= 0 && battle.myTanks <= 0){ endBattle(battle, 'enemy_wins'); return; }
+      if(battle.enemySoldiers <= 0 && battle.enemyTanks <= 0){ endBattle(battle, 'my_wins'); return; }
+      if(Date.now() - battle.startedAt > 30000){
+        if(battle.mySoldiers > battle.enemySoldiers) endBattle(battle, 'my_wins');
+        else if(battle.enemySoldiers > battle.mySoldiers) endBattle(battle, 'enemy_wins');
+        else endBattle(battle, 'draw');
+      }
+    }, 500);
+  }
+
+  async function endBattle(battle, result){
+    if(!battle.active) return;
+    battle.active = false;
+    if(battle.tickInterval) clearInterval(battle.tickInterval);
+    window.__activeBattles = window.__activeBattles.filter(b=>b.key !== battle.key);
+    delete window.__battleLocks[battle.key];
+
+    try {
+      const {data:myGS} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
+      if(myGS){
+        if(battle.myType === 'march'){
+          const newMoves = (myGS.troop_movements||[]).map(m=>{
+            if(String(m.id) === String(battle.myId)){
+              if(result === 'enemy_wins') return null;
+              return {...m, soldiers: battle.mySoldiers, tanks: battle.myTanks};
+            }
+            return m;
+          }).filter(Boolean);
+          await sb.from('game_states').update({troop_movements: newMoves}).eq('user_id', user.id);
+        } else {
+          const newBats = (myGS.battalions||[]).map((b, idx)=>{
+            if(idx === battle.myIdx){
+              if(result === 'enemy_wins') return null;
+              return {...b, soldiers: battle.mySoldiers, tanks: battle.myTanks};
+            }
+            return b;
+          }).filter(Boolean);
+          await sb.from('game_states').update({battalions: newBats}).eq('user_id', user.id);
+        }
+      }
+      const {data:enGS} = await sb.from('game_states').select('*').eq('country', battle.enemyCountry).maybeSingle();
+      if(enGS){
+        if(battle.enemyType === 'march'){
+          const newMoves = (enGS.troop_movements||[]).map(m=>{
+            if(String(m.id) === String(battle.enemyId)){
+              if(result === 'my_wins') return null;
+              return {...m, soldiers: battle.enemySoldiers, tanks: battle.enemyTanks};
+            }
+            return m;
+          }).filter(Boolean);
+          await sb.from('game_states').update({troop_movements: newMoves}).eq('country', battle.enemyCountry);
+        } else {
+          const newBats = (enGS.battalions||[]).map((b, idx)=>{
+            if(idx === battle.enemyIdx){
+              if(result === 'my_wins') return null;
+              return {...b, soldiers: battle.enemySoldiers, tanks: battle.enemyTanks};
+            }
+            return b;
+          }).filter(Boolean);
+          await sb.from('game_states').update({battalions: newBats}).eq('country', battle.enemyCountry);
+        }
+      }
+    } catch(e){ console.error('endBattle', e); }
+
+    const msgs = {
+      my_wins: `🏆 VITÓRIA! Você sobreviveu com ${battle.mySoldiers} soldados.`,
+      enemy_wins: `💥 DERROTA! Seu exército foi destruído.`,
+      draw: `🤝 EMPATE! Ambos recuaram.`
+    };
+    toast(msgs[result] || '⚔️ Batalha encerrada');
+
+    try {
+      const {data:myGS2} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
+      if(myGS2) gameState = myGS2;
+      if(typeof updateStats === 'function') updateStats();
+      if(typeof renderArmy === 'function') renderArmy();
+    } catch(e){}
+    await window.renderArmyMarkers();
+  }
+
+  setInterval(detectBattles, 1500);
+})();// ============ BLOCO 3: ESTADOS REAIS (ADMIN-1) NO MAPA ============
+
+(function(){
+  if(window.__bloco3Init) return;
+  window.__bloco3Init = true;
+
+  window.__statesCache = {};
+  window.__stateLoadPromises = {};
+
+  if(!document.getElementById('bloco3-css')){
+    const st = document.createElement('style');
+    st.id = 'bloco3-css';
+    st.textContent = `
+      .map-state { stroke: rgba(255,255,255,0.18); stroke-width: 0.4; cursor: pointer; transition: filter .15s; }
+      .map-state:hover { filter: brightness(1.4); }
+      .map-state.mine { stroke: rgba(0,200,83,0.65); stroke-width: 0.6; }
+      .map-state.enemy { stroke: rgba(255,82,82,0.55); stroke-width: 0.5; }
+      .map-state.ally { stroke: rgba(0,188,212,0.55); stroke-width: 0.5; }
+    `;
+    document.head.appendChild(st);
+  }
+
+  function fetchWithTimeout(url, ms){
+    return new Promise((resolve, reject)=>{
+      const ctrl = new AbortController();
+      const timer = setTimeout(()=>{ ctrl.abort(); reject(new Error('timeout')); }, ms || 12000);
+      fetch(url, {signal: ctrl.signal})
+        .then(r => { clearTimeout(timer); resolve(r); })
+        .catch(err => { clearTimeout(timer); reject(err); });
+    });
+  }
+
+  async function fetchStatesGeoJSON(countryCode3){
+    const cacheKey = 'geo_states_v1_' + countryCode3;
+    try {
+      const cached = localStorage.getItem(cacheKey);
+      if(cached){
+        const parsed = JSON.parse(cached);
+        if(parsed && parsed.type === 'FeatureCollection' && parsed.features) return parsed;
+      }
+    } catch(e){}
+
+    try {
+      const apiUrl = `https://www.geoboundaries.org/api/current/gbOpen/${countryCode3}/ADM1/`;
+      const apiRes = await fetchWithTimeout(apiUrl, 12000);
+      if(!apiRes.ok) return null;
+      const apiData = await apiRes.json();
+      const gjUrl = apiData.simplifiedGeometryGeoJSON || apiData.gjDownloadURL;
+      if(!gjUrl) return null;
+      const gjRes = await fetchWithTimeout(gjUrl, 20000);
+      if(!gjRes.ok) return null;
+      const geojson = await gjRes.json();
+      try { localStorage.setItem(cacheKey, JSON.stringify(geojson)); } catch(e){}
+      return geojson;
+    } catch(e){
+      console.warn('admin1 fail', countryCode3, e.message);
+      return null;
+    }
+  }
+
+  function getStateName(f){
+    const p = f.properties || {};
+    return p.shapeName || p.name || p.STATEFP || 'Estado';
+  }
+  function getStateId(f){
+    const p = f.properties || {};
+    return p.shapeISO || p.iso_3166_2 || p.shapeName || ('s_' + Math.random().toString(36).substr(2,6));
+  }
+
+  async function loadStatesForCountry(cc3){
+    if(window.__statesCache[cc3]) return window.__statesCache[cc3];
+    if(window.__stateLoadPromises[cc3]) return window.__stateLoadPromises[cc3];
+    window.__stateLoadPromises[cc3] = (async ()=>{
+      const gj = await fetchStatesGeoJSON(cc3);
+      if(gj && gj.features) window.__statesCache[cc3] = gj;
+      return gj;
+    })();
+    return window.__stateLoadPromises[cc3];
+  }
+
+  function ownerOfCountryFromTerritories(cc3, allGS){
+    for(const g of allGS){
+      if(g.eliminated) continue;
+      if(Array.isArray(g.territories) && g.territories.includes(cc3)) return g.country;
+    }
+    return cc3;
+  }
+
+  window.__renderStatesOnMap = async function(){
+    try {
+      if(!mapBounds || !mapData) return;
+      const group = document.getElementById('map-group');
+      if(!group) return;
+
+      const oldLayer = group.querySelector('.state-layer');
+      if(oldLayer) oldLayer.remove();
+
+      const stateLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      stateLayer.setAttribute('class', 'state-layer');
+
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS){ group.appendChild(stateLayer); return; }
+
+      const occupied = new Set();
+      allGS.forEach(g=>{ if(g.country && !g.eliminated) occupied.add(g.country); });
+
+      const minX = mapBounds.minX, maxX = mapBounds.maxX;
+      const minY = mapBounds.minY, maxY = mapBounds.maxY;
+      const w = maxX - minX, h = maxY - minY;
+
+      for(const cc3 of occupied){
+        let gj;
+        try { gj = await loadStatesForCountry(cc3); } catch(e){ continue; }
+        if(!gj || !gj.features) continue;
+
+        const owner = ownerOfCountryFromTerritories(cc3, allGS);
+        const ownerColor = countryColor(owner);
+        const ownerIsMine = owner === profile.country;
+        const ownerIsAlly = isAlly(owner);
+
+        for(const f of gj.features){
+          const sid = getStateId(f);
+          const geo = f.geometry;
+          if(!geo) continue;
+          let cls = 'map-state';
+          if(ownerIsMine) cls += ' mine';
+          else if(ownerIsAlly) cls += ' ally';
+          else cls += ' enemy';
+
+          let path = '';
+          if(geo.type === 'Polygon'){
+            geo.coordinates.forEach(poly=>{
+              path += 'M' + poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+            });
+          } else if(geo.type === 'MultiPolygon'){
+            geo.coordinates.forEach(poly=>{
+              poly.forEach(ring=>{
+                path += 'M' + ring.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+              });
+            });
+          }
+          if(!path) continue;
+
+          const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          el.setAttribute('class', cls);
+          el.setAttribute('d', path);
+          el.setAttribute('fill', ownerColor);
+          el.setAttribute('fill-opacity', '0.88');
+          el.setAttribute('data-state', sid);
+          el.setAttribute('data-country', cc3);
+          el.setAttribute('data-owner', owner);
+          el.onclick = (ev)=>{
+            ev.stopPropagation();
+            const stName = getStateName(f);
+            const ownerCo = COUNTRIES.find(c=>c.id===owner) || {flag:'🌍', name:owner};
+            toast(`${stName} — ${ownerCo.flag} ${ownerCo.name}`);
+          };
+          stateLayer.appendChild(el);
+        }
+      }
+
+      const structLayer = group.querySelector('.structure-layer');
+      if(structLayer && structLayer.parentNode === group){
+        group.insertBefore(stateLayer, structLayer);
+      } else {
+        group.appendChild(stateLayer);
+      }
+    } catch(e){ console.error('renderStatesOnMap', e); }
+  };
+
+  // Roda depois de cada renderMap
+  const _origRenderMapBloco3 = renderMap;
+  renderMap = async function(){
+    await _origRenderMapBloco3();
+    await window.__renderStatesOnMap();
+  };
+
+  // Ao entrar no jogo, dispara carregamento dos estados das ocupações
+  const _origEnterGameBloco3 = enterGame;
+  enterGame = async function(){
+    await _origEnterGameBloco3();
+    setTimeout(async ()=>{
+      try { await window.__renderStatesOnMap(); } catch(e){}
+    }, 2000);
+  };
+
+})();
 </script>
 </body>
 </html>
