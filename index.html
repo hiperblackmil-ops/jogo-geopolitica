@@ -4440,6 +4440,126 @@ setTimeout(()=>{ try { if(typeof renderMap === 'function') renderMap(); } catch(
     }
   }, 5000);
 })();
+  // ============ NUKED: camada antiga invisível + SVG novo em cima ============
+(function(){
+  if(window.__nuked38) return;
+  window.__nuked38 = true;
+
+  // 1) CSS: esconde a camada antiga inteira (emojis somem)
+  const st = document.createElement('style');
+  st.id = 'nuked38-css';
+  st.textContent = `.structure-layer { display: none !important; visibility: hidden !important; opacity: 0 !important; }`;
+  document.head.appendChild(st);
+
+  // 2) Cria camada nova .structure-layer-v38 e desenha SVG nela
+  async function drawFresh38(){
+    try {
+      const group = document.getElementById('map-group');
+      if(!group || !mapBounds) return;
+      let layer = group.querySelector('.structure-layer-v38');
+      if(!layer){
+        layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        layer.setAttribute('class', 'structure-layer-v38');
+        group.appendChild(layer);
+      }
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS) return;
+      layer.innerHTML = '';
+
+      const NS = 'http://www.w3.org/2000/svg';
+      const mk = (tag,a)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);return e;};
+
+      function drawIcon(pt, type, borderCol){
+        const g = document.createElementNS(NS,'g');
+        g.setAttribute('class','map-structure-v38');
+        g.setAttribute('transform', `translate(${pt.x},${pt.y})`);
+        g.appendChild(mk('circle',{cx:0,cy:0,r:13,fill:'#0a0e17','fill-opacity':'0.88',stroke:borderCol,'stroke-width':'2'}));
+        const c = borderCol || '#4facfe';
+        if(type === 'capital'){
+          g.appendChild(mk('rect',{x:-7,y:1,width:14,height:3,fill:c,rx:1}));
+          g.appendChild(mk('rect',{x:-6,y:-5,width:3,height:6,fill:c}));
+          g.appendChild(mk('rect',{x:-1,y:-5,width:3,height:6,fill:c}));
+          g.appendChild(mk('rect',{x:4,y:-5,width:3,height:6,fill:c}));
+          g.appendChild(mk('polygon',{points:'0,-10 -8,-5 8,-5',fill:c}));
+        } else if(type === 'factory'){
+          g.appendChild(mk('rect',{x:-7,y:0,width:14,height:7,fill:c}));
+          g.appendChild(mk('rect',{x:-6,y:-7,width:3,height:7,fill:c}));
+          g.appendChild(mk('circle',{cx:-4.5,cy:-9,r:2,fill:c,opacity:0.6}));
+          g.appendChild(mk('rect',{x:-1,y:2,width:2,height:2,fill:'#0a0e17'}));
+          g.appendChild(mk('rect',{x:3,y:2,width:2,height:2,fill:'#0a0e17'}));
+        } else if(type === 'farm'){
+          g.appendChild(mk('rect',{x:-1,y:-8,width:2,height:13,fill:c}));
+          g.appendChild(mk('ellipse',{cx:-4,cy:-5,rx:3,ry:1.5,fill:c}));
+          g.appendChild(mk('ellipse',{cx:4,cy:-5,rx:3,ry:1.5,fill:c}));
+          g.appendChild(mk('ellipse',{cx:-4,cy:-1,rx:3,ry:1.5,fill:c}));
+          g.appendChild(mk('ellipse',{cx:4,cy:-1,rx:3,ry:1.5,fill:c}));
+        } else if(type === 'barracks'){
+          g.appendChild(mk('rect',{x:-7,y:0,width:14,height:7,fill:c}));
+          g.appendChild(mk('rect',{x:-8,y:-5,width:3,height:5,fill:c}));
+          g.appendChild(mk('rect',{x:-1.5,y:-5,width:3,height:5,fill:c}));
+          g.appendChild(mk('rect',{x:5,y:-5,width:3,height:5,fill:c}));
+          g.appendChild(mk('rect',{x:-2,y:2,width:4,height:5,fill:'#0a0e17'}));
+        } else if(type === 'bank'){
+          g.appendChild(mk('rect',{x:-7,y:2,width:14,height:3,fill:c}));
+          g.appendChild(mk('polygon',{points:'0,-8 -8,2 8,2',fill:c}));
+          g.appendChild(mk('rect',{x:-0.5,y:-2,width:1,height:4,fill:'#0a0e17'}));
+        } else if(type === 'port'){
+          g.appendChild(mk('circle',{cx:0,cy:-7,r:2,fill:'none',stroke:c,'stroke-width':2}));
+          g.appendChild(mk('line',{x1:0,y1:-5,x2:0,y2:5,stroke:c,'stroke-width':2}));
+          g.appendChild(mk('line',{x1:-4,y1:-1,x2:4,y2:-1,stroke:c,'stroke-width':2}));
+          g.appendChild(mk('path',{d:'M -5,3 Q 0,8 5,3',fill:'none',stroke:c,'stroke-width':2}));
+        } else if(type === 'airport'){
+          g.appendChild(mk('polygon',{points:'0,-8 1.5,-2 6,0 6,1.5 1.5,1.5 3,6 0,6 -3,6 -1.5,1.5 -6,1.5 -6,0 -1.5,-2',fill:c}));
+        } else if(type === 'fortress'){
+          g.appendChild(mk('path',{d:'M 0,-8 L 6,-4 L 6,2 Q 6,7 0,9 Q -6,7 -6,2 L -6,-4 Z',fill:c}));
+          g.appendChild(mk('rect',{x:-1.5,y:-1,width:3,height:5,fill:'#0a0e17'}));
+        } else {
+          g.appendChild(mk('rect',{x:-6,y:-6,width:12,height:12,fill:c,rx:2}));
+        }
+        return g;
+      }
+
+      allGS.forEach(g=>{
+        if(g.eliminated) return;
+        const borderCol = countryColor(g.country);
+        const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+        const buildCounts = g.buildings || {};
+        const shownByType = {};
+        positions.forEach(s=>{
+          const allowed = parseInt(buildCounts[s.type]) || 0;
+          shownByType[s.type] = (shownByType[s.type]||0) + 1;
+          if(shownByType[s.type] > allowed) return;
+          const pt = projectLatLng(s.lat, s.lng);
+          if(!pt) return;
+          layer.appendChild(drawIcon(pt, s.type, borderCol));
+        });
+        const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+        Object.keys(buildCounts).forEach(bId=>{
+          const total = parseInt(buildCounts[bId])||0;
+          const placed = (shownByType[bId]||0);
+          const missing = total - placed;
+          if(missing <= 0) return;
+          for(let n=0; n<missing; n++){
+            const tId = terrList[(placed + n) % terrList.length];
+            const ctr = countryCenter(tId);
+            if(!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+            const seed = hashCode(g.country + bId + n + "fb");
+            const angle = ((seed % 360) * Math.PI) / 180;
+            const rad = (1.2 + (seed % 4)) * 0.8;
+            const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+            const lng = ctr.lng + Math.cos(angle) * rad;
+            const pt = projectLatLng(lat, lng);
+            if(!pt) continue;
+            layer.appendChild(drawIcon(pt, bId, borderCol));
+          }
+        });
+      });
+    } catch(e){ console.error('drawFresh38', e); }
+  }
+
+  setInterval(drawFresh38, 2000);
+  setTimeout(drawFresh38, 500);
+})();
 </script>
 </body>
 </html>
