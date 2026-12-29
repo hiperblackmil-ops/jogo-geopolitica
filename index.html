@@ -4327,6 +4327,70 @@ renderMapStructures = async function(){
 };
 
 setTimeout(()=>{ try { if(typeof renderMap === 'function') renderMap(); } catch(e){} }, 1500);
+  // ============ NUKE EMOJI + RETRY ESTADOS ============
+
+(function(){
+  if(window.__nukeEmoji) return;
+  window.__nukeEmoji = true;
+  function nuke(){
+    try {
+      document.querySelectorAll('#map-svg text').forEach(el=>{
+        const t = el.textContent || '';
+        if(/[\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}]/u.test(t)){
+          el.remove();
+        }
+      });
+    } catch(e){}
+  }
+  setInterval(nuke, 300);
+})();
+
+(function(){
+  if(window.__statesRetry) return;
+  window.__statesRetry = true;
+
+  async function retryMissing(){
+    try {
+      if(!window.__statesCache) window.__statesCache = {};
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS) return;
+      const occupied = new Set();
+      allGS.forEach(g=>{ if(g.country && !g.eliminated) occupied.add(g.country); });
+      const missing = [];
+      for(const cc3 of occupied){ if(!window.__statesCache[cc3]) missing.push(cc3); }
+      if(missing.length === 0) return;
+
+      for(const cc3 of missing){
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(()=>ctrl.abort(), 25000);
+          const res = await fetch(`https://www.geoboundaries.org/api/current/gbOpen/${cc3}/ADM1/`, {signal: ctrl.signal});
+          clearTimeout(t);
+          if(!res.ok){ console.log('geo fail 1', cc3, res.status); continue; }
+          const meta = await res.json();
+          const gjUrl = meta.simplifiedGeometryGeoJSON || meta.gjDownloadURL;
+          if(!gjUrl){ console.log('geo no url', cc3); continue; }
+          const ctrl2 = new AbortController();
+          const t2 = setTimeout(()=>ctrl2.abort(), 30000);
+          const gjRes = await fetch(gjUrl, {signal: ctrl2.signal});
+          clearTimeout(t2);
+          if(!gjRes.ok){ console.log('geo fail 2', cc3, gjRes.status); continue; }
+          const gj = await gjRes.json();
+          if(gj && gj.features){
+            window.__statesCache[cc3] = gj;
+            try { localStorage.setItem('geo_states_v3_' + cc3, JSON.stringify(gj)); } catch(e){}
+            console.log('Loaded states for', cc3, gj.features.length);
+          }
+        } catch(e){ console.log('geo err', cc3, e.message); }
+      }
+
+      if(typeof window.__renderStatesOnMap === 'function') await window.__renderStatesOnMap(true);
+    } catch(e){}
+  }
+
+  setInterval(retryMissing, 20000);
+  setTimeout(retryMissing, 3000);
+})();
 </script>
 </body>
 </html>
