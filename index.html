@@ -3036,6 +3036,210 @@ openPanel = function(id, btn){
   _origOpenPanelPkg(id, btn);
   if(id === 'panel-titles') renderTitles();
 };
+  // ============ BLOCO 1: SOLDADOS VISÍVEIS NO MAPA ============
+
+(function(){
+  if(document.getElementById('army-bloco1-css')) return;
+  const st = document.createElement('style');
+  st.id = 'army-bloco1-css';
+  st.textContent = `
+    .army-marker { cursor: pointer; }
+    .army-marker text { pointer-events: none; user-select: none; }
+    .army-marker.selected > circle:first-child {
+      stroke: #ffb300 !important; stroke-width: 3 !important;
+      filter: drop-shadow(0 0 8px #ffb300);
+    }
+  `;
+  document.head.appendChild(st);
+})();
+
+window.__allGS_cache = [];
+window.__allGS_lastFetch = 0;
+
+async function fetchAllGSForMarkers(){
+  const now = Date.now();
+  if(now - window.__allGS_lastFetch < 2000) return window.__allGS_cache;
+  try {
+    const {data} = await sb.from('game_states').select('*');
+    window.__allGS_cache = data || [];
+    window.__allGS_lastFetch = now;
+    return window.__allGS_cache;
+  } catch(e){ return window.__allGS_cache; }
+}
+
+function buildSoldierSVG(color, isTank){
+  const NS = 'http://www.w3.org/2000/svg';
+  const g = document.createElementNS(NS, 'g');
+  const mk = (tag,a)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);return e;};
+  if(isTank){
+    g.appendChild(mk('rect',{x:-11,y:-3,width:22,height:9,fill:color,rx:2}));
+    g.appendChild(mk('rect',{x:-3,y:-8,width:7,height:5,fill:color,rx:1}));
+    g.appendChild(mk('rect',{x:-9,y:6,width:18,height:3,fill:'#0a0e17'}));
+    g.appendChild(mk('line',{x1:10,y1:-2,x2:16,y2:-5,stroke:color,'stroke-width':2}));
+  } else {
+    g.appendChild(mk('circle',{cx:0,cy:-8,r:3.5,fill:color}));
+    g.appendChild(mk('rect',{x:-4,y:-4,width:8,height:9,fill:color,rx:1}));
+    g.appendChild(mk('line',{x1:-4,y1:-1,x2:-9,y2:3,stroke:color,'stroke-width':2}));
+    g.appendChild(mk('line',{x1:4,y1:-1,x2:9,y2:3,stroke:color,'stroke-width':2}));
+    g.appendChild(mk('line',{x1:-2,y1:5,x2:-2,y2:11,stroke:color,'stroke-width':2}));
+    g.appendChild(mk('line',{x1:2,y1:5,x2:2,y2:11,stroke:color,'stroke-width':2}));
+  }
+  return g;
+}
+
+function buildArmyMarker(army){
+  const NS = 'http://www.w3.org/2000/svg';
+  const pt = projectLatLng(army.lat, army.lng);
+  if(!pt) return null;
+  const gEl = document.createElementNS(NS, 'g');
+  gEl.setAttribute('class', 'army-marker' + (army.selected ? ' selected' : ''));
+  gEl.setAttribute('transform', `translate(${pt.x}, ${pt.y})`);
+  const bg = document.createElementNS(NS, 'circle');
+  bg.setAttribute('cx', 0); bg.setAttribute('cy', 0);
+  bg.setAttribute('r', 14);
+  bg.setAttribute('fill', '#0a0e17'); bg.setAttribute('fill-opacity', '0.9');
+  bg.setAttribute('stroke', army.color); bg.setAttribute('stroke-width', '2');
+  gEl.appendChild(bg);
+  gEl.appendChild(buildSoldierSVG(army.color, army.isTank));
+  const total = army.soldiers || 0;
+  const label = total >= 1000 ? (total/1000).toFixed(1)+'k' : String(total);
+  const badge = document.createElementNS(NS, 'rect');
+  badge.setAttribute('x', -13); badge.setAttribute('y', 14);
+  badge.setAttribute('width', 26); badge.setAttribute('height', 10);
+  badge.setAttribute('rx', 3);
+  badge.setAttribute('fill', army.color);
+  gEl.appendChild(badge);
+  const txt = document.createElementNS(NS, 'text');
+  txt.setAttribute('x', 0); txt.setAttribute('y', 21.5);
+  txt.setAttribute('text-anchor', 'middle');
+  txt.setAttribute('font-size', '8');
+  txt.setAttribute('font-weight', '700');
+  txt.setAttribute('fill', '#0a0e17');
+  txt.textContent = label;
+  gEl.appendChild(txt);
+  if(army.isMoving && typeof army.angle === 'number'){
+    const arrow = document.createElementNS(NS, 'text');
+    arrow.setAttribute('x', 0); arrow.setAttribute('y', -18);
+    arrow.setAttribute('text-anchor', 'middle');
+    arrow.setAttribute('font-size', '12');
+    arrow.setAttribute('fill', army.color);
+    arrow.setAttribute('transform', `rotate(${army.angle} 0 -18)`);
+    arrow.textContent = '➤';
+    gEl.appendChild(arrow);
+  }
+  gEl.onclick = (ev)=>{
+    ev.stopPropagation();
+    if(army.isMine){
+      toast(`🪖 ${army.name} — ${army.soldiers} soldados, ${army.tanks} tanques`);
+    } else {
+      const co = COUNTRIES.find(c=>c.id===army.country) || {flag:'🌍', name:army.country};
+      toast(`${co.flag} Exército de ${co.name} — ${army.soldiers} soldados, ${army.tanks} tanques`);
+    }
+  };
+  return gEl;
+}
+
+async function renderArmyMarkers(){
+  if(!gameState || !profile) return;
+  const layer = document.querySelector('.army-layer');
+  if(!layer || !mapBounds) return;
+  layer.innerHTML = '';
+  const allGS = await fetchAllGSForMarkers();
+  if(!allGS || allGS.length === 0) return;
+  allGS.forEach(g=>{
+    if(g.eliminated) return;
+    const isMine = g.country === profile.country;
+    const isAllyCountry = isAlly(g.country);
+    const color = isMine ? '#00c853' : (isAllyCountry ? '#00bcd4' : '#ff5252');
+    const homeCtr = countryCenter(g.country);
+    const bats = g.battalions || [];
+    bats.forEach((b, idx)=>{
+      if(!homeCtr || (!homeCtr.lat && !homeCtr.lng)) return;
+      const angle = (idx * 137.5) * Math.PI / 180;
+      const rad = 1.5 + (idx * 1.2);
+      const lat = homeCtr.lat + Math.sin(angle) * rad * 0.7;
+      const lng = homeCtr.lng + Math.cos(angle) * rad;
+      const soldiers = parseInt(b.soldiers) || 0;
+      const tanks = parseInt(b.tanks) || 0;
+      const marker = buildArmyMarker({
+        lat, lng, soldiers, tanks, name: b.name, country: g.country,
+        color, isTank: tanks > soldiers * 0.1, isMoving: false, isMine,
+        selected: isMine && idx === selectedBattalion
+      });
+      if(marker) layer.appendChild(marker);
+    });
+    const movs = g.troop_movements || [];
+    const now = Date.now();
+    movs.forEach(m=>{
+      const from = countryCenter(m.from_country);
+      const to = countryCenter(m.dest_country);
+      if(!from || !to) return;
+      const total = Math.max(1, m.arrive_at - m.start_at);
+      const progress = Math.max(0, Math.min(1, (now - m.start_at) / total));
+      const curLat = from.lat + (to.lat - from.lat) * progress;
+      const curLng = from.lng + (to.lng - from.lng) * progress;
+      const dLatScreen = -(to.lat - from.lat);
+      const dLngScreen = (to.lng - from.lng) * Math.cos(from.lat * Math.PI/180);
+      const angle = Math.atan2(dLatScreen, dLngScreen) * 180 / Math.PI;
+      const soldiers = parseInt(m.soldiers) || 0;
+      const tanks = parseInt(m.tanks) || 0;
+      const marker = buildArmyMarker({
+        lat: curLat, lng: curLng, soldiers, tanks, name: m.battalion_name, country: g.country,
+        color, isTank: tanks > soldiers * 0.1, isMoving: true, isMine, angle
+      });
+      if(marker) layer.appendChild(marker);
+    });
+  });
+}
+
+// Mata o círculo vermelho antigo
+window.updateMarchMarkers = function(){};
+
+// Adiciona layer de exércitos depois de cada renderMap
+const _origRenderMapBloco1 = renderMap;
+renderMap = async function(){
+  await _origRenderMapBloco1();
+  try {
+    const group = document.getElementById('map-group');
+    if(!group) return;
+    if(!group.querySelector('.army-layer')){
+      const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      layer.setAttribute('class', 'army-layer');
+      group.appendChild(layer);
+    }
+    await renderArmyMarkers();
+  } catch(e){ console.error('Bloco 1 renderMap', e); }
+};
+
+// Atualiza markers a cada 1s
+setInterval(async ()=>{
+  if(!gameState || !profile) return;
+  if(mapDragging) return;
+  if(!document.querySelector('.army-layer')) return;
+  try { await renderArmyMarkers(); } catch(e){}
+}, 1000);
+
+// Invalida cache ao criar batalhão ou iniciar marcha (pro marker aparecer na hora)
+const _origCreateBattalionBloco1 = createBattalion;
+createBattalion = async function(){
+  await _origCreateBattalionBloco1();
+  window.__allGS_lastFetch = 0;
+  await renderArmyMarkers();
+};
+
+const _origStartMarchBloco1 = startMarch;
+startMarch = async function(iso){
+  await _origStartMarchBloco1(iso);
+  window.__allGS_lastFetch = 0;
+  await renderArmyMarkers();
+};
+
+// Fecha o painel do exército quando seleciona batalhão (pra ver o mapa + destaque)
+selectBattalion = function(i){
+  selectedBattalion = i;
+  toast(`✅ Batalhão ${i+1} selecionado! Toque num território do mapa.`);
+  closePanel('panel-army');
+};
 </script>
 </body>
 </html>
