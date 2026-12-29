@@ -3722,6 +3722,204 @@ selectBattalion = function(i){
   };
 
 })();
+  // ============ BLOCO 4: CONQUISTA ESTADO POR ESTADO + PAZ POR ESTADO ============
+(function(){
+  if(window.__bloco4Init) return;
+  window.__bloco4Init = true;
+
+  // 1) Ao carregar estados (Bloco 3), registra no servidor
+  const _origLoadStates4 = loadStatesForCountry;
+  loadStatesForCountry = async function(cc3){
+    const gj = await _origLoadStates4(cc3);
+    if(gj && gj.features){
+      try {
+        const statesList = gj.features.map(f=>{
+          const props = f.properties || {};
+          const pts = [];
+          flattenCoords(f.geometry.coordinates, pts);
+          let minLat=1e9,maxLat=-1e9,minLng=1e9,maxLng=-1e9;
+          for(const [lng,lat] of pts){ if(lat<minLat)minLat=lat; if(lat>maxLat)maxLat=lat; if(lng<minLng)minLng=lng; if(lng>maxLng)maxLng=lng; }
+          return {
+            id: props.shapeISO || props.iso_3166_2 || props.shapeName || ('s_'+Math.random().toString(36).substr(2,6)),
+            name: props.shapeName || props.name || 'Estado',
+            lat: (minLat+maxLat)/2,
+            lng: (minLng+maxLng)/2,
+            pop: 0
+          };
+        });
+        await sb.rpc('register_states', { p_country: cc3, p_states: statesList });
+      } catch(e){}
+    }
+    return gj;
+  };
+
+  // 2) Registra coordenadas de país no servidor (uma vez por país)
+  window.__coordsSent = {};
+  async function sendCountryCoords4(){
+    try {
+      const pending = [];
+      (COUNTRIES||[]).forEach(c=>{
+        if(!window.__coordsSent[c.id] && c.lat !== undefined && c.lng !== undefined){
+          pending.push({id:c.id, lat:c.lat, lng:c.lng});
+          window.__coordsSent[c.id] = true;
+        }
+      });
+      for(const p of pending){
+        await sb.rpc('register_country_coords', { p_country: p.id, p_lat: p.lat, p_lng: p.lng });
+      }
+    } catch(e){}
+  }
+  sendCountryCoords4();
+
+  // 3) Render de estados considera state_owners primeiro
+  window.__renderStatesOnMap = async function(){
+    try {
+      if(!mapBounds || !mapData) return;
+      const group = document.getElementById('map-group');
+      if(!group) return;
+
+      const oldLayer = group.querySelector('.state-layer');
+      if(oldLayer) oldLayer.remove();
+      const stateLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      stateLayer.setAttribute('class', 'state-layer');
+
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS){ group.appendChild(stateLayer); return; }
+
+      const occupied = new Set();
+      allGS.forEach(g=>{ if(g.country && !g.eliminated) occupied.add(g.country); });
+
+      const stateOwnerMap = {};
+      allGS.forEach(g=>{
+        const so = g.state_owners || {};
+        Object.keys(so).forEach(sid=>{
+          if(!stateOwnerMap[sid]) stateOwnerMap[sid] = so[sid];
+        });
+      });
+
+      const minX = mapBounds.minX, maxX = mapBounds.maxX;
+      const minY = mapBounds.minY, maxY = mapBounds.maxY;
+      const w = maxX - minX, h = maxY - minY;
+
+      for(const cc3 of occupied){
+        let gj;
+        try { gj = await loadStatesForCountry(cc3); } catch(e){ continue; }
+        if(!gj || !gj.features) continue;
+
+        for(const f of gj.features){
+          const props = f.properties || {};
+          const sid = props.shapeISO || props.iso_3166_2 || props.shapeName || ('s_'+Math.random().toString(36).substr(2,6));
+          const owner = stateOwnerMap[sid] || cc3;
+          const ownerColor = countryColor(owner);
+          const ownerIsMine = owner === profile.country;
+          const ownerIsAlly = isAlly(owner);
+          const geo = f.geometry;
+          if(!geo) continue;
+          let cls = 'map-state';
+          if(ownerIsMine) cls += ' mine';
+          else if(ownerIsAlly) cls += ' ally';
+          else cls += ' enemy';
+
+          let path = '';
+          if(geo.type === 'Polygon'){
+            geo.coordinates.forEach(poly=>{
+              path += 'M' + poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+            });
+          } else if(geo.type === 'MultiPolygon'){
+            geo.coordinates.forEach(poly=>{
+              poly.forEach(ring=>{
+                path += 'M' + ring.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+              });
+            });
+          }
+          if(!path) continue;
+
+          const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          el.setAttribute('class', cls);
+          el.setAttribute('d', path);
+          el.setAttribute('fill', ownerColor);
+          el.setAttribute('fill-opacity', '0.88');
+          el.setAttribute('data-state', sid);
+          el.setAttribute('data-country', cc3);
+          el.setAttribute('data-owner', owner);
+          const stName = props.shapeName || props.name || 'Estado';
+          el.onclick = (ev)=>{
+            ev.stopPropagation();
+            const ownerCo = COUNTRIES.find(c=>c.id===owner) || {flag:'🌍', name:owner};
+            toast(`${stName} — ${ownerCo.flag} ${ownerCo.name}`);
+          };
+          stateLayer.appendChild(el);
+        }
+      }
+      const structLayer = group.querySelector('.structure-layer');
+      if(structLayer && structLayer.parentNode === group) group.insertBefore(stateLayer, structLayer);
+      else group.appendChild(stateLayer);
+    } catch(e){ console.error('renderStatesOnMap', e); }
+  };
+
+  // 4) Força render com estados sempre que renderMap rodar
+  const _origRenderMap4 = renderMap;
+  renderMap = async function(){
+    await _origRenderMap4();
+    try { await window.__renderStatesOnMap(); } catch(e){}
+  };
+
+  // 5) Paz por estado
+  const _origPeaceOption4 = peaceOption;
+  peaceOption = async function(opt){
+    closeModal('modal-paz');
+    const target = window._peaceTarget;
+    if(!target){ toast("❌ Nenhum alvo selecionado"); return; }
+    const {error} = await sb.from('peace_requests').insert({
+      from_country: profile.country, to_country: target, option: opt, status: 'pending'
+    });
+    if(error){ toast("Erro: " + error.message); return; }
+    const labels = { take:'pegar território', return:'devolver território', puppet:'Estado Fantoche' };
+    toast(`📨 Pedido de paz (${labels[opt]||opt}) enviado para ${target}!`);
+  };
+
+  // 6) Resposta de paz tratando estado por estado
+  respondPeace = async function(id, decision){
+    const {data:p} = await sb.from('peace_requests').select('*').eq('id', id).maybeSingle();
+    if(!p || p.status !== 'pending'){ toast("❌ Pedido inválido"); return; }
+    if(decision === 'denied'){
+      await sb.from('peace_requests').update({status:'denied'}).eq('id', id);
+      toast("❌ Paz negada"); openProposalsPanel(); return;
+    }
+    const fromCountry = p.from_country;
+    const {data:fromGS} = await sb.from('game_states').select('*').eq('country', fromCountry).maybeSingle();
+    if(!fromGS){ toast("❌ País não encontrado"); return; }
+
+    // Meus estados que o atacante possui (state_owners do attacker)
+    const attackerStates = fromGS.state_owners || {};
+    const myStates = gameState.state_owners || {};
+    const statesAttackerOwnsFromMe = [];
+    Object.keys(attackerStates).forEach(sid=>{ if(attackerStates[sid] === fromCountry) statesAttackerOwnsFromMe.push(sid); });
+    // (Precisa validar que esses estados são do meu país — usa states_ref via JS, mas simplifico: pega os que existem no meu territories)
+    const {data:allStates} = await sb.from('states_ref').select('*').eq('country', profile.country);
+    const validSids = new Set((allStates||[]).map(s=>s.id));
+    const toReturn = statesAttackerOwnsFromMe.filter(sid=>validSids.has(sid));
+
+    if(p.option === 'return'){
+      // Remove do atacante, devolve pra mim
+      const newAttackerSO = {...attackerStates};
+      toReturn.forEach(sid=>{ delete newAttackerSO[sid]; });
+      await sb.from('game_states').update({state_owners: newAttackerSO}).eq('country', fromCountry);
+      toast(`🕊️ ${toReturn.length} estado(s) devolvido(s) por ${fromCountry}`);
+    } else if(p.option === 'puppet'){
+      gameState.puppets = [...new Set([...(gameState.puppets||[]), fromCountry])];
+      await sb.from('game_states').update({puppets:gameState.puppets, controlled_by:fromCountry, puppet_tax:0.6}).eq('user_id', user.id);
+      const fromPuppets = [...new Set([...(fromGS.puppets||[]), profile.country])];
+      await sb.from('game_states').update({puppets:fromPuppets}).eq('country', fromCountry);
+      toast(`🎭 Você virou Estado Fantoche de ${fromCountry}!`);
+    } else if(p.option === 'take'){
+      toast(`📜 ${fromCountry} ficou com os estados que tomou.`);
+    }
+    await sb.from('peace_requests').update({status:'accepted'}).eq('id', id);
+    openProposalsPanel();
+  };
+
+})();
 </script>
 </body>
 </html>
