@@ -4391,6 +4391,55 @@ setTimeout(()=>{ try { if(typeof renderMap === 'function') renderMap(); } catch(
   setInterval(retryMissing, 20000);
   setTimeout(retryMissing, 3000);
 })();
+  // ============ EMOJI KILL DEFINITIVO (CSS + JS + OBSERVER) ============
+
+(function(){
+  if(window.__final37) return;
+  window.__final37 = true;
+
+  // 1) CSS: esconde QUALQUER text dentro da camada de estruturas
+  const st = document.createElement('style');
+  st.id = 'final37-css';
+  st.textContent = `
+    .structure-layer text,
+    .map-structure text,
+    .structure-layer > g > text,
+    .map-structure > g > text,
+    svg .structure-layer text {
+      display: none !important;
+      visibility: hidden !important;
+      font-size: 0 !important;
+      opacity: 0 !important;
+    }
+  `;
+  document.head.appendChild(st);
+
+  // 2) JS: remove os <text> dentro das estruturas a cada 100ms
+  function killEmojiTexts(){
+    try {
+      document.querySelectorAll('.structure-layer text, .map-structure text').forEach(el => el.remove());
+    } catch(e){}
+  }
+  setInterval(killEmojiTexts, 100);
+
+  // 3) Observer: assim que um <text> aparecer dentro da estrutura, morre
+  try {
+    const obs = new MutationObserver(killEmojiTexts);
+    obs.observe(document.body, {childList: true, subtree: true});
+  } catch(e){}
+
+  // 4) Força re-render das estruturas com SVG (caso tenha sobrado emoji no layer)
+  setTimeout(()=>{ try { if(typeof renderMapStructures === 'function') renderMapStructures(); } catch(e){} }, 800);
+  setTimeout(()=>{ try { if(typeof renderMapStructures === 'function') renderMapStructures(); } catch(e){} }, 3000);
+
+  // 5) Diagnóstico no console (só pra saber se ainda tem text dentro da camada)
+  setTimeout(()=>{
+    const layer = document.querySelector('.structure-layer');
+    if(layer){
+      console.log('[FINAL37] structure-layer children:', layer.children.length, 'texts:', layer.querySelectorAll('text').length);
+    }
+  }, 5000);
+})();
 </script>
 </body>
 </html>
