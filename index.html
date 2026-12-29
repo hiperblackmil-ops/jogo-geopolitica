@@ -4133,6 +4133,91 @@ enterGame = async function(){
   setTimeout(async ()=>{ try { if(window.__renderStatesOnMap) await window.__renderStatesOnMap(true); } catch(e){} }, 800);
   setTimeout(async ()=>{ try { if(window.__renderStatesOnMap) await window.__renderStatesOnMap(true); } catch(e){} }, 6000);
 };
+  // ============ FIX DEFINITIVO: REMOVE EMOJI DAS ESTRUTURAS ============
+
+(function(){
+  if(document.getElementById('kill-emoji-css')) return;
+  const st = document.createElement('style');
+  st.id = 'kill-emoji-css';
+  st.textContent = `
+    .structure-layer text { display: none !important; visibility: hidden !important; }
+    .structure-layer > g > text { display: none !important; }
+  `;
+  document.head.appendChild(st);
+})();
+
+// Após cada renderMap, remove texts (emoji) da estrutura e redesenha SVG se precisar
+const _origRenderMapEmojiFix = renderMap;
+renderMap = async function(){
+  await _origRenderMapEmojiFix();
+  setTimeout(async ()=>{
+    try {
+      const layer = document.querySelector('.structure-layer');
+      if(!layer) return;
+      layer.querySelectorAll('text').forEach(t => t.remove());
+      const hasCircles = layer.querySelectorAll('circle').length > 0;
+      if(!hasCircles) await drawAllStructuresNoEmoji();
+    } catch(e){}
+  }, 400);
+};
+
+async function drawAllStructuresNoEmoji(){
+  const layer = document.querySelector('.structure-layer');
+  if(!layer || !mapBounds) return;
+  try {
+    const {data:allGS} = await sb.from('game_states').select('*');
+    if(!allGS) return;
+    const NS = 'http://www.w3.org/2000/svg';
+    const mk = (tag,a)=>{const e=document.createElementNS(NS,tag);for(const k in a)e.setAttribute(k,a[k]);return e;};
+
+    const drawSvg = typeof drawStructIcon === 'function' ? drawStructIcon : function(layer, pt, type, borderCol){
+      const g = document.createElementNS(NS,'g');
+      g.appendChild(mk('circle',{cx:pt.x,cy:pt.y,r:12,fill:'#0a0e17','fill-opacity':'0.9',stroke:borderCol,'stroke-width':2}));
+      g.appendChild(mk('rect',{x:pt.x-6,y:pt.y-6,width:12,height:12,fill:'#e8eef7',rx:2}));
+      layer.appendChild(g);
+    };
+
+    (allGS||[]).forEach(g=>{
+      if(g.eliminated) return;
+      const borderCol = countryColor(g.country);
+      const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+      const buildCounts = g.buildings || {};
+      const shownByType = {};
+      positions.forEach(s=>{
+        const allowed = parseInt(buildCounts[s.type]) || 0;
+        shownByType[s.type] = (shownByType[s.type]||0) + 1;
+        if(shownByType[s.type] > allowed) return;
+        const pt = projectLatLng(s.lat, s.lng);
+        if(!pt) return;
+        drawSvg(layer, pt, s.type, borderCol, g.country);
+      });
+      const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+      Object.keys(buildCounts).forEach(bId=>{
+        const total = parseInt(buildCounts[bId])||0;
+        const placed = (shownByType[bId]||0);
+        const missing = total - placed;
+        if(missing <= 0) return;
+        for(let n=0; n<missing; n++){
+          const tId = terrList[(placed + n) % terrList.length];
+          const ctr = countryCenter(tId);
+          if(!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+          const seed = hashCode(g.country + bId + n + "fb");
+          const angle = ((seed % 360) * Math.PI) / 180;
+          const rad = (1.2 + (seed % 4)) * 0.8;
+          const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+          const lng = ctr.lng + Math.cos(angle) * rad;
+          const pt = projectLatLng(lat, lng);
+          if(!pt) continue;
+          drawSvg(layer, pt, bId, borderCol, g.country);
+        }
+      });
+    });
+  } catch(e){ console.error('drawAllStructuresNoEmoji', e); }
+}
+
+// Força render inicial
+setTimeout(async ()=>{ try { await drawAllStructuresNoEmoji(); } catch(e){} }, 2500);
+setTimeout(async ()=>{ try { await drawAllStructuresNoEmoji(); } catch(e){} }, 8000);
 </script>
 </body>
 </html>
