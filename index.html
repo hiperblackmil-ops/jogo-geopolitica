@@ -3920,6 +3920,219 @@ selectBattalion = function(i){
   };
 
 })();
+  // ============ FIX: ÍCONES SVG + ESTADOS EM TODOS OS PAÍSES ============
+
+// 1) FIX ÍCONES: força renderMapStructures a usar drawStructIcon (SVG)
+renderMapStructures = async function(){
+  const layer = document.querySelector('.structure-layer');
+  if(!layer || !mapBounds) return;
+  try {
+    const {data:allGS} = await sb.from('game_states').select('*');
+    layer.innerHTML = '';
+    (allGS||[]).forEach(g=>{
+      if(g.eliminated) return;
+      const borderCol = countryColor(g.country);
+      const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+      const buildCounts = g.buildings || {};
+      const shownByType = {};
+      positions.forEach(s=>{
+        const allowed = parseInt(buildCounts[s.type]) || 0;
+        shownByType[s.type] = (shownByType[s.type]||0) + 1;
+        if(shownByType[s.type] > allowed) return;
+        const pt = projectLatLng(s.lat, s.lng);
+        if(!pt) return;
+        if(typeof drawStructIcon === 'function') drawStructIcon(layer, pt, s.type, borderCol, g.country);
+      });
+      const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+      Object.keys(buildCounts).forEach(bId=>{
+        const total = parseInt(buildCounts[bId])||0;
+        const placed = (shownByType[bId]||0);
+        const missing = total - placed;
+        if(missing <= 0) return;
+        for(let n=0; n<missing; n++){
+          const tId = terrList[(placed + n) % terrList.length];
+          const ctr = countryCenter(tId);
+          if(!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+          const seed = hashCode(g.country + bId + n + "fb");
+          const angle = ((seed % 360) * Math.PI) / 180;
+          const rad = (1.2 + (seed % 4)) * 0.8;
+          const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+          const lng = ctr.lng + Math.cos(angle) * rad;
+          const pt = projectLatLng(lat, lng);
+          if(!pt) continue;
+          if(typeof drawStructIcon === 'function') drawStructIcon(layer, pt, bId, borderCol, g.country);
+        }
+      });
+    });
+  } catch(e){ console.error('struct fix', e); }
+};
+
+// 2) Garante que renderMapStructures sempre roda depois do renderMap
+const _origRenderMapFixB = renderMap;
+renderMap = async function(){
+  await _origRenderMapFixB();
+  try { await renderMapStructures(); } catch(e){}
+  try { if(typeof renderArmyMarkers === 'function') await renderArmyMarkers(); } catch(e){}
+};
+
+// 3) FIX ESTADOS: paraleliza (4 de cada vez) + progresso + cache localStorage
+let __statesBusy = false;
+let __statesLastRun = 0;
+
+window.__renderStatesOnMap = async function(force){
+  if(__statesBusy && !force) return;
+  const now = Date.now();
+  if(!force && (now - __statesLastRun) < 10000) return;
+  __statesBusy = true;
+  __statesLastRun = now;
+
+  try {
+    if(!mapBounds || !mapData) return;
+    const group = document.getElementById('map-group');
+    if(!group) return;
+    const {data:allGS} = await sb.from('game_states').select('*');
+    if(!allGS) return;
+
+    const occupied = new Set();
+    allGS.forEach(g=>{ if(g.country && !g.eliminated) occupied.add(g.country); });
+    const occupiedList = [...occupied];
+
+    const oldLayer = group.querySelector('.state-layer');
+    if(oldLayer) oldLayer.remove();
+    const stateLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    stateLayer.setAttribute('class', 'state-layer');
+    const prog = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    prog.setAttribute('x', 500); prog.setAttribute('y', 30);
+    prog.setAttribute('text-anchor', 'middle');
+    prog.setAttribute('fill', '#4facfe');
+    prog.setAttribute('font-size', '14');
+    prog.setAttribute('font-weight', '700');
+    stateLayer.appendChild(prog);
+    group.appendChild(stateLayer);
+
+    if(!window.__statesCache) window.__statesCache = {};
+    const cache = window.__statesCache;
+
+    // Tenta localStorage primeiro
+    const pending = [];
+    occupiedList.forEach(cc3=>{
+      if(cache[cc3]) return;
+      try {
+        const ls = localStorage.getItem('geo_states_v3_' + cc3);
+        if(ls){ cache[cc3] = JSON.parse(ls); return; }
+      } catch(e){}
+      pending.push(cc3);
+    });
+
+    let done = occupiedList.length - pending.length;
+    prog.textContent = '⏳ Estados: ' + done + '/' + occupiedList.length;
+
+    async function fetchOne(cc3){
+      try {
+        const ctrl1 = new AbortController();
+        const t1 = setTimeout(()=>ctrl1.abort(), 20000);
+        const res = await fetch(`https://www.geoboundaries.org/api/current/gbOpen/${cc3}/ADM1/`, {signal: ctrl1.signal});
+        clearTimeout(t1);
+        if(!res.ok) return null;
+        const meta = await res.json();
+        const gjUrl = meta.simplifiedGeometryGeoJSON || meta.gjDownloadURL;
+        if(!gjUrl) return null;
+        const ctrl2 = new AbortController();
+        const t2 = setTimeout(()=>ctrl2.abort(), 25000);
+        const gjRes = await fetch(gjUrl, {signal: ctrl2.signal});
+        clearTimeout(t2);
+        if(!gjRes.ok) return null;
+        return await gjRes.json();
+      } catch(e){ console.warn('geo fail', cc3, e.message); return null; }
+    }
+
+    const queue = pending.slice();
+    await Promise.all(new Array(4).fill(0).map(async ()=>{
+      while(queue.length > 0){
+        const cc3 = queue.shift();
+        const gj = await fetchOne(cc3);
+        if(gj && gj.features){
+          cache[cc3] = gj;
+          try { localStorage.setItem('geo_states_v3_' + cc3, JSON.stringify(gj)); } catch(e){}
+        }
+        done++;
+        prog.textContent = '⏳ Estados: ' + done + '/' + occupiedList.length;
+      }
+    }));
+
+    prog.remove();
+
+    // Render
+    const stateOwnerMap = {};
+    allGS.forEach(g=>{
+      const so = g.state_owners || {};
+      Object.keys(so).forEach(sid=>{ if(!stateOwnerMap[sid]) stateOwnerMap[sid] = so[sid]; });
+    });
+
+    const minX = mapBounds.minX, maxX = mapBounds.maxX;
+    const minY = mapBounds.minY, maxY = mapBounds.maxY;
+    const w = maxX - minX, h = maxY - minY;
+
+    for(const cc3 of occupiedList){
+      const gj = cache[cc3];
+      if(!gj || !gj.features) continue;
+      for(const f of gj.features){
+        const props = f.properties || {};
+        const sid = props.shapeISO || props.iso_3166_2 || props.shapeName || ('s_'+Math.random().toString(36).substr(2,6));
+        const owner = stateOwnerMap[sid] || cc3;
+        const ownerColor = countryColor(owner);
+        const ownerIsMine = owner === profile.country;
+        const ownerIsAlly = isAlly(owner);
+        const geo = f.geometry;
+        if(!geo) continue;
+        let cls = 'map-state';
+        if(ownerIsMine) cls += ' mine';
+        else if(ownerIsAlly) cls += ' ally';
+        else cls += ' enemy';
+        let path = '';
+        if(geo.type === 'Polygon'){
+          geo.coordinates.forEach(poly=>{
+            path += 'M' + poly.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+          });
+        } else if(geo.type === 'MultiPolygon'){
+          geo.coordinates.forEach(poly=>{
+            poly.forEach(ring=>{
+              path += 'M' + ring.map(p=>`${((p[0]-minX)/w*1000).toFixed(1)},${((maxY-p[1])/h*500).toFixed(1)}`).join('L') + 'Z ';
+            });
+          });
+        }
+        if(!path) continue;
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        el.setAttribute('class', cls);
+        el.setAttribute('d', path);
+        el.setAttribute('fill', ownerColor);
+        el.setAttribute('fill-opacity', '0.88');
+        el.setAttribute('data-state', sid);
+        el.setAttribute('data-country', cc3);
+        el.setAttribute('data-owner', owner);
+        const stName = props.shapeName || props.name || 'Estado';
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          const ownerCo = COUNTRIES.find(c=>c.id===owner) || {flag:'🌍', name:owner};
+          toast(`${stName} — ${ownerCo.flag} ${ownerCo.name}`);
+        };
+        stateLayer.appendChild(el);
+      }
+    }
+
+    const structLayer = group.querySelector('.structure-layer');
+    if(structLayer && structLayer.parentNode === group) group.insertBefore(stateLayer, structLayer);
+  } catch(e){ console.error('states fix', e); }
+  finally { __statesBusy = false; }
+};
+
+// 4) Ao entrar no jogo, dispara carga dos estados (progresso visível)
+const _origEnterGameFixB = enterGame;
+enterGame = async function(){
+  await _origEnterGameFixB();
+  setTimeout(async ()=>{ try { if(window.__renderStatesOnMap) await window.__renderStatesOnMap(true); } catch(e){} }, 800);
+  setTimeout(async ()=>{ try { if(window.__renderStatesOnMap) await window.__renderStatesOnMap(true); } catch(e){} }, 6000);
+};
 </script>
 </body>
 </html>
