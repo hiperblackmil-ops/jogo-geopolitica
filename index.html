@@ -3876,6 +3876,106 @@ function startRealtimeUpdate(){
 
   setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1500);
 })();
+  // ============ FIX 45: ESTRUTURA VAI EXATAMENTE ONDE O JOGADOR CLICOU ============
+(function(){
+  if (window.__fix45) return;
+  window.__fix45 = true;
+
+  function getClickLatLng(svg, ev){
+    try {
+      if (!svg || !mapBounds) return null;
+      let cx, cy;
+      if (ev.clientX !== undefined) { cx = ev.clientX; cy = ev.clientY; }
+      else if (ev.touches && ev.touches[0]) { cx = ev.touches[0].clientX; cy = ev.touches[0].clientY; }
+      else if (ev.changedTouches && ev.changedTouches[0]) { cx = ev.changedTouches[0].clientX; cy = ev.changedTouches[0].clientY; }
+      else return null;
+
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = cx; pt.y = cy;
+      const svgP = pt.matrixTransform(ctm.inverse());
+      const worldX = (svgP.x - mapPanX) / mapZoom;
+      const worldY = (svgP.y - mapPanY) / mapZoom;
+      const { minX, maxX, minY, maxY } = mapBounds;
+      const lng = minX + (worldX / 1000) * (maxX - minX);
+      const lat = maxY - (worldY / 500) * (maxY - minY);
+      return { lat, lng };
+    } catch(e){ console.warn('getClickLatLng', e); return null; }
+  }
+
+  const _origRenderStates45 = renderStatesOnMap;
+  renderStatesOnMap = async function(force){
+    await _origRenderStates45(force);
+    try {
+      const svg = document.getElementById('map-svg');
+      if (!svg) return;
+      document.querySelectorAll('.state-layer .map-state').forEach(el=>{
+        if (el.__rebound45) return;
+        el.__rebound45 = true;
+        const prevClick = el.onclick;
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          if (window.__pendingBuildType) {
+            const owner = el.getAttribute('data-owner') || el.getAttribute('data-country');
+            const stateId = el.getAttribute('data-state');
+            const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+            if (!terrList.includes(owner)) { toast("❌ Só pode construir em territórios SEUS"); return; }
+            const coords = getClickLatLng(svg, ev);
+            if (!coords) { toast("❌ Não foi possível calcular a posição"); return; }
+            const type = window.__pendingBuildType;
+            window.__pendingBuildType = null;
+            window.placeStructureWithState(type, owner, coords.lat, coords.lng, stateId);
+            return;
+          }
+          if (typeof prevClick === 'function') prevClick.call(el, ev);
+        };
+      });
+    } catch(e){}
+  };
+
+  const _origRenderMap45 = renderMap;
+  renderMap = async function(){
+    await _origRenderMap45();
+    try {
+      document.querySelectorAll('.map-country').forEach(el=>{
+        if (el.__reboundCountry45) return;
+        el.__reboundCountry45 = true;
+        const iso = el.getAttribute('data-iso');
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          onMapClick(iso, ev);
+        };
+      });
+    } catch(e){}
+  };
+
+  const _origOnMapClick45 = onMapClick;
+  onMapClick = function(iso, ev){
+    if (window.__pendingBuildType) {
+      const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+      if (!terrList.includes(iso)) { toast("❌ Só pode construir em territórios SEUS"); return; }
+      const svg = document.getElementById('map-svg');
+      const coords = ev ? getClickLatLng(svg, ev) : null;
+      if (!coords) {
+        if (typeof placeStructureAt === 'function') {
+          const type = window.__pendingBuildType;
+          window.__pendingBuildType = null;
+          placeStructureAt(type, iso);
+          return;
+        }
+        toast("❌ Não foi possível calcular a posição"); return;
+      }
+      const type = window.__pendingBuildType;
+      window.__pendingBuildType = null;
+      window.placeStructureWithState(type, iso, coords.lat, coords.lng, null);
+      return;
+    }
+    return _origOnMapClick45 ? _origOnMapClick45(iso, ev) : null;
+  };
+
+  setTimeout(()=>{ try { renderStatesOnMap(true); } catch(e){} }, 1500);
+})();
 </script>
 </body>
 </html>
