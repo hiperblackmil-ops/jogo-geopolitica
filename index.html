@@ -3336,6 +3336,182 @@ function startRealtimeUpdate(){
     } catch(e){}
   };
 })();
+  // ============ ESTRUTURAS COMO PRÉDIOS REAIS (ISOMÉTRICO, SEM ÍCONE) ============
+(function(){
+  if(window.__skinsFix42) return;
+  window.__skinsFix42 = true;
+
+  const NS = 'http://www.w3.org/2000/svg';
+  function mk(tag, a){ const e = document.createElementNS(NS, tag); for(const k in a) e.setAttribute(k, a[k]); return e; }
+
+  window.drawStructureSkin = function(layer, pt, type, borderCol, ownerColor){
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'structure-skin');
+    g.setAttribute('transform', `translate(${pt.x}, ${pt.y})`);
+
+    // Sombra achatada no chão (não é círculo - é sombra real)
+    g.appendChild(mk('ellipse', {cx:0, cy:14, rx:16, ry:4, fill:'rgba(0,0,0,0.45)'}));
+
+    const baseColor = ownerColor || borderCol || '#4facfe';
+    const dark = mixColor(baseColor, '#000000', 0.35);
+    const light = mixColor(baseColor, '#ffffff', 0.35);
+
+    if(type === 'capital'){
+      g.appendChild(mk('polygon', {points:'-16,0 16,0 12,14 -12,14', fill:dark}));
+      g.appendChild(mk('rect', {x:-14, y:-2, width:28, height:3, fill:light}));
+      g.appendChild(mk('rect', {x:-10, y:-10, width:20, height:8, fill:baseColor}));
+      g.appendChild(mk('polygon', {points:'-12,-10 12,-10 0,-20', fill:light}));
+      g.appendChild(mk('circle', {cx:0, cy:-22, r:3, fill:baseColor}));
+      g.appendChild(mk('rect', {x:-3, y:5, width:6, height:9, fill:'#0a0e17'}));
+      g.appendChild(mk('rect', {x:-8, y:2, width:3, height:5, fill:'#0a0e17'}));
+      g.appendChild(mk('rect', {x:5, y:2, width:3, height:5, fill:'#0a0e17'}));
+    } else if(type === 'factory'){
+      g.appendChild(mk('rect', {x:-16, y:-2, width:32, height:16, fill:dark}));
+      g.appendChild(mk('rect', {x:-16, y:-2, width:32, height:3, fill:light}));
+      g.appendChild(mk('rect', {x:-13, y:-16, width:5, height:16, fill:baseColor}));
+      g.appendChild(mk('rect', {x:8, y:-16, width:5, height:16, fill:baseColor}));
+      g.appendChild(mk('circle', {cx:-10.5, cy:-19, r:3, fill:'rgba(200,200,200,0.6)'}));
+      g.appendChild(mk('circle', {cx:-9, cy:-24, r:2.5, fill:'rgba(200,200,200,0.45)'}));
+      g.appendChild(mk('circle', {cx:10.5, cy:-19, r:3, fill:'rgba(200,200,200,0.6)'}));
+      g.appendChild(mk('circle', {cx:9, cy:-24, r:2.5, fill:'rgba(200,200,200,0.45)'}));
+      g.appendChild(mk('rect', {x:-11, y:3, width:3, height:3, fill:'#ffb300'}));
+      g.appendChild(mk('rect', {x:-6, y:3, width:3, height:3, fill:'#ffb300'}));
+      g.appendChild(mk('rect', {x:-1, y:3, width:3, height:3, fill:'#ffb300'}));
+      g.appendChild(mk('rect', {x:4, y:3, width:3, height:3, fill:'#ffb300'}));
+      g.appendChild(mk('rect', {x:9, y:3, width:3, height:3, fill:'#ffb300'}));
+    } else if(type === 'farm'){
+      g.appendChild(mk('polygon', {points:'-18,0 18,0 14,14 -14,14', fill:'#4a2f1a'}));
+      g.appendChild(mk('line', {x1:-14, y1:3, x2:8, y2:3, stroke:'#6b4423', 'stroke-width':2}));
+      g.appendChild(mk('line', {x1:-14, y1:8, x2:12, y2:8, stroke:'#6b4423', 'stroke-width':2}));
+      g.appendChild(mk('line', {x1:-12, y1:12, x2:14, y2:12, stroke:'#6b4423', 'stroke-width':2}));
+      g.appendChild(mk('rect', {x:10, y:-10, width:8, height:14, fill:baseColor}));
+      g.appendChild(mk('ellipse', {cx:14, cy:-10, rx:4, ry:2, fill:light}));
+      g.appendChild(mk('circle', {cx:-12, cy:0, r:2, fill:'#ffd700'}));
+      g.appendChild(mk('circle', {cx:-6, cy:-2, r:2, fill:'#ffd700'}));
+      g.appendChild(mk('circle', {cx:0, cy:-1, r:2, fill:'#ffd700'}));
+      g.appendChild(mk('circle', {cx:6, cy:-2, r:2, fill:'#ffd700'}));
+    } else if(type === 'barracks'){
+      g.appendChild(mk('rect', {x:-14, y:-2, width:28, height:14, fill:dark}));
+      g.appendChild(mk('polygon', {points:'-16,-2 0,-12 16,-2', fill:baseColor}));
+      g.appendChild(mk('rect', {x:-3, y:3, width:6, height:9, fill:'#0a0e17'}));
+      g.appendChild(mk('line', {x1:0, y1:-12, x2:0, y2:-22, stroke:'#fff', 'stroke-width':1.5}));
+      g.appendChild(mk('polygon', {points:'0,-22 10,-20 0,-17', fill:'#e53935'}));
+    } else if(type === 'bank'){
+      g.appendChild(mk('rect', {x:-16, y:10, width:32, height:4, fill:dark}));
+      g.appendChild(mk('rect', {x:-14, y:-8, width:28, height:18, fill:light}));
+      g.appendChild(mk('rect', {x:-12, y:-4, width:3, height:14, fill:baseColor}));
+      g.appendChild(mk('rect', {x:-6, y:-4, width:3, height:14, fill:baseColor}));
+      g.appendChild(mk('rect', {x:0, y:-4, width:3, height:14, fill:baseColor}));
+      g.appendChild(mk('rect', {x:6, y:-4, width:3, height:14, fill:baseColor}));
+      g.appendChild(mk('rect', {x:12, y:-4, width:3, height:14, fill:baseColor}));
+      g.appendChild(mk('polygon', {points:'-16,-8 0,-18 16,-8', fill:baseColor}));
+      g.appendChild(mk('circle', {cx:0, cy:-14, r:2, fill:'#ffd700'}));
+    } else if(type === 'port'){
+      g.appendChild(mk('rect', {x:-18, y:2, width:36, height:6, fill:'#5c4033'}));
+      g.appendChild(mk('polygon', {points:'-10,2 10,2 8,-2 -8,-2', fill:dark}));
+      g.appendChild(mk('rect', {x:-4, y:-14, width:8, height:10, fill:baseColor}));
+      g.appendChild(mk('line', {x1:0, y1:-14, x2:0, y2:-24, stroke:'#fff', 'stroke-width':1.5}));
+      g.appendChild(mk('path', {d:'M -18,10 Q -9,14 0,10 T 18,10', fill:'none', stroke:'#4facfe', 'stroke-width':2}));
+    } else if(type === 'airport'){
+      g.appendChild(mk('polygon', {points:'-18,12 18,-8 14,-12 -18,8', fill:'#333'}));
+      g.appendChild(mk('line', {x1:-16, y1:10, x2:14, y2:-8, stroke:'#fff', 'stroke-width':1.5, 'stroke-dasharray':'3,3'}));
+      g.appendChild(mk('rect', {x:-16, y:-14, width:8, height:16, fill:baseColor}));
+      g.appendChild(mk('rect', {x:-18, y:-18, width:12, height:5, fill:dark}));
+      g.appendChild(mk('line', {x1:-12, y1:-18, x2:-12, y2:-26, stroke:'#fff', 'stroke-width':1.5}));
+    } else if(type === 'fortress'){
+      g.appendChild(mk('rect', {x:-16, y:-10, width:32, height:22, fill:dark}));
+      for(let x = -14; x <= 12; x += 6){
+        g.appendChild(mk('rect', {x:x, y:-16, width:4, height:6, fill:dark}));
+      }
+      g.appendChild(mk('rect', {x:-3, y:4, width:6, height:8, fill:'#0a0e17'}));
+      g.appendChild(mk('circle', {cx:0, cy:-18, r:2, fill:'#ff9800'}));
+    } else {
+      g.appendChild(mk('rect', {x:-10, y:-4, width:20, height:16, fill:baseColor}));
+      g.appendChild(mk('polygon', {points:'-12,-4 0,-14 12,-4', fill:dark}));
+    }
+
+    g.style.cursor = 'pointer';
+    g.style.pointerEvents = 'all';
+    layer.appendChild(g);
+  };
+
+  window.drawAllStructuresSVG = async function(){
+    const layer = document.querySelector('.structure-layer-v38');
+    if(!layer || !mapBounds) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if(!allGS) return;
+      layer.innerHTML = '';
+
+      allGS.forEach(g=>{
+        if(g.eliminated) return;
+        const ownerColor = countryColor(g.country);
+        const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+        const buildCounts = g.buildings || {};
+        const shownByType = {};
+
+        positions.forEach(s=>{
+          const allowed = parseInt(buildCounts[s.type]) || 0;
+          shownByType[s.type] = (shownByType[s.type]||0) + 1;
+          if(shownByType[s.type] > allowed) return;
+          const pt = projectLatLng(s.lat, s.lng);
+          if(!pt) return;
+          window.drawStructureSkin(layer, pt, s.type, ownerColor, ownerColor);
+        });
+
+        const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+        Object.keys(buildCounts).forEach(bId=>{
+          const total = parseInt(buildCounts[bId]) || 0;
+          const placed = shownByType[bId] || 0;
+          const missing = total - placed;
+          if(missing <= 0) return;
+          for(let n=0; n<missing; n++){
+            const tId = terrList[(placed + n) % terrList.length];
+            const ctr = countryCenter(tId);
+            if(!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+            const seed = hashCode(g.country + bId + n + "fb");
+            const angle = ((seed % 360) * Math.PI) / 180;
+            const rad = (1.2 + (seed % 4)) * 0.8;
+            const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+            const lng = ctr.lng + Math.cos(angle) * rad;
+            const pt = projectLatLng(lat, lng);
+            if(!pt) continue;
+            window.drawStructureSkin(layer, pt, bId, ownerColor, ownerColor);
+          }
+        });
+      });
+    } catch(e){ console.error('drawAllStructuresSVG', e); }
+  };
+
+  // Mata os ícones antigos (circulozinhos) por CSS
+  const st = document.createElement('style');
+  st.id = 'skins42-css';
+  st.textContent = `
+    .map-structure-v38, .map-structure { display: none !important; }
+    .structure-layer { display: none !important; }
+    .structure-skin { pointer-events: all; cursor: pointer; }
+  `;
+  document.head.appendChild(st);
+
+  // Aplica a substituição depois de cada renderMap
+  const _origRenderMapSkin = renderMap;
+  renderMap = async function(){
+    await _origRenderMapSkin();
+    setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 500);
+  };
+
+  // Re-renderiza só quando o jogador constrói estrutura nova (não a cada 5s)
+  const _origPlaceStructure = window.placeStructureAtWithCoords || placeStructureAt;
+  if(_origPlaceStructure && typeof _origPlaceStructure === 'function'){
+    window.placeStructureAtWithCoords = async function(type, iso, lat, lng){
+      await _origPlaceStructure(type, iso, lat, lng);
+      setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 300);
+    };
+  }
+
+  setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1200);
+  setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 4000);
+})();
 </script>
 </body>
 </html>
