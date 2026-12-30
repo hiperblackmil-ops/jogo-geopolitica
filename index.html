@@ -4073,6 +4073,47 @@ function startRealtimeUpdate(){
     }
   }, 800);
 })();
+  // ============ MODO MANUTENÇÃO COM BYPASS ADMIN ============
+// Para REABRIR o jogo de vez: apague esse bloco INTEIRO ou mude MAINTENANCE_MODE para false
+(function() {
+  const MAINTENANCE_MODE = true;
+  if (!MAINTENANCE_MODE) return;
+
+  // Bypass: se a URL tiver ?admin=1, o jogo abre normal (só pra você)
+  const urlParams = new URLSearchParams(window.location.search);
+  const isAdminBypass = urlParams.get('admin') === '1';
+
+  if (isAdminBypass) {
+    // Admin bypassou — não bloqueia nada
+    return;
+  }
+
+  // Impede auto-login
+  try { localStorage.removeItem('geo_nick'); } catch(e) {}
+
+  try { if (typeof realtimeInterval !== 'undefined' && realtimeInterval) clearInterval(realtimeInterval); } catch(e) {}
+  try { if (typeof turnTimerInterval !== 'undefined' && turnTimerInterval) clearInterval(turnTimerInterval); } catch(e) {}
+  try { if (typeof onlineInterval !== 'undefined' && onlineInterval) clearInterval(onlineInterval); } catch(e) {}
+
+  function showMaintenance() {
+    if (document.getElementById('maintenance-overlay')) return;
+    const div = document.createElement('div');
+    div.id = 'maintenance-overlay';
+    div.style.cssText = 'position:fixed;inset:0;background:#0a0e17;color:#e8eef7;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:"Segoe UI",system-ui,sans-serif;z-index:999999';
+    div.innerHTML = `
+      <div style="font-size:5em;margin-bottom:20px">🚧</div>
+      <h1 style="font-size:1.8em;color:#4facfe;margin-bottom:16px;letter-spacing:2px">EM MANUTENÇÃO</h1>
+      <p style="color:#8aa4c8;font-size:1em;max-width:360px;line-height:1.6">
+        O jogo está temporariamente fechado para ajustes.<br><br>
+        Estamos consertando tudo — voltamos em breve.
+      </p>
+    `;
+    document.body.appendChild(div);
+  }
+
+  showMaintenance();
+  setInterval(showMaintenance, 500);
+})();
 </script>
 </body>
 </html>
