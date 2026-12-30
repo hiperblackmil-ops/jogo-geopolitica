@@ -3706,6 +3706,176 @@ function startRealtimeUpdate(){
 
   setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1500);
 })();
+  // ============ BOTÃO TOGGLE ESTRUTURAS + POSIÇÃO PROPORCIONAL ============
+(function(){
+  if (window.__fix44) return;
+  window.__fix44 = true;
+
+  window.__structuresVisible = localStorage.getItem('geo_struct_visible') !== '0';
+
+  function applyStructuresVisibility(){
+    const layer = document.querySelector('.structure-layer-v38');
+    if (layer) layer.style.display = window.__structuresVisible ? '' : 'none';
+    const btn = document.getElementById('toggle-structures-btn');
+    if (btn) btn.textContent = window.__structuresVisible ? '🏗️' : '🚫';
+  }
+
+  window.toggleStructures = function(){
+    window.__structuresVisible = !window.__structuresVisible;
+    localStorage.setItem('geo_struct_visible', window.__structuresVisible ? '1' : '0');
+    applyStructuresVisibility();
+    toast(window.__structuresVisible ? '🏗️ Estruturas visíveis' : '🚫 Estruturas escondidas');
+  };
+
+  function addToggleButton(){
+    const zc = document.getElementById('zoom-controls');
+    if (!zc || document.getElementById('toggle-structures-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'toggle-structures-btn';
+    btn.textContent = window.__structuresVisible ? '🏗️' : '🚫';
+    btn.title = 'Mostrar/esconder estruturas';
+    btn.style.fontSize = '.9em';
+    btn.onclick = window.toggleStructures;
+    zc.appendChild(btn);
+    applyStructuresVisibility();
+  }
+  setInterval(addToggleButton, 1500);
+
+  // Offset proporcional ao TERRITÓRIO (não fixo)
+  function getTerritoryOffsetRadius(iso){
+    if(!window.getStructureScale) return 0.5;
+    const s = window.getStructureScale(iso);
+    return Math.max(0.08, s * 0.5);
+  }
+
+  // BBox de um estado específico (pra scatter dentro do estado)
+  function getStateBBoxSize(stateId){
+    if(!stateId || !window.__statesCache) return null;
+    for(const cc3 in window.__statesCache){
+      const gj = window.__statesCache[cc3];
+      if(!gj || !gj.features) continue;
+      const st = gj.features.find(f => {
+        const p = f.properties || {};
+        const sid = p.shapeISO || p.iso_3166_2 || p.shapeName;
+        return sid === stateId;
+      });
+      if(st){
+        try {
+          const pts = [];
+          flattenCoords(st.geometry.coordinates, pts);
+          if(pts.length === 0) return null;
+          let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+          for(const [lng, lat] of pts){
+            if(lng<minX)minX=lng; if(lng>maxX)maxX=lng;
+            if(lat<minY)minY=lat; if(lat>maxY)maxY=lat;
+          }
+          return {minLng:minX, maxLng:maxX, minLat:minY, maxLat:maxY, w:maxX-minX, h:maxY-minY};
+        } catch(e){ return null; }
+      }
+    }
+    return null;
+  }
+  window.getStateBBoxSize = getStateBBoxSize;
+
+  window.drawAllStructuresSVG = async function(){
+    const layer = document.querySelector('.structure-layer-v38');
+    if (!layer || !mapBounds) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if (!allGS) return;
+      layer.innerHTML = '';
+
+      // Agrupa por (state_id) para detectar múltiplas estruturas no mesmo estado
+      const groups = {};
+
+      allGS.forEach(g=>{
+        if (g.eliminated) return;
+        const ownerColor = countryColor(g.country);
+        const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+        const buildCounts = g.buildings || {};
+        const shownByType = {};
+
+        // 1) Posições salvas
+        positions.forEach(s=>{
+          const allowed = parseInt(buildCounts[s.type]) || 0;
+          shownByType[s.type] = (shownByType[s.type]||0) + 1;
+          if (shownByType[s.type] > allowed) return;
+          const key = s.state_id || s.iso || 'unknown';
+          if(!groups[key]) groups[key] = [];
+          groups[key].push({...s, ownerColor});
+        });
+
+        // 2) Fallback (estruturas antigas sem posição) → offset proporcional
+        const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+        Object.keys(buildCounts).forEach(bId=>{
+          const total = parseInt(buildCounts[bId]) || 0;
+          const placed = shownByType[bId] || 0;
+          const missing = total - placed;
+          if (missing <= 0) return;
+
+          for (let n=0; n<missing; n++){
+            const tId = terrList[(placed + n) % terrList.length];
+            const ctr = countryCenter(tId);
+            if (!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+
+            const offsetRadius = getTerritoryOffsetRadius(tId);
+            const seed = hashCode(g.country + bId + n + "fb");
+            const angle = ((seed % 360) * Math.PI) / 180;
+            const rad = offsetRadius * (0.5 + (seed % 4) * 0.3);
+
+            const lat = ctr.lat + Math.sin(angle) * rad;
+            const lng = ctr.lng + Math.cos(angle) * rad;
+
+            const pt = projectLatLng(lat, lng);
+            if (!pt) continue;
+
+            const scale = window.getStructureScale ? window.getStructureScale(tId) : 1;
+            if (window.drawStructureSkin) {
+              window.drawStructureSkin(layer, pt, bId, ownerColor, ownerColor, scale);
+            }
+          }
+        });
+      });
+
+      // 3) Desenha as posições salvas, com scatter dentro do estado se houver várias
+      Object.keys(groups).forEach(key=>{
+        const arr = groups[key];
+        arr.forEach((s, idx)=>{
+          let lat = s.lat, lng = s.lng;
+
+          if (arr.length > 1 && idx > 0 && s.state_id){
+            const stateBBox = getStateBBoxSize(s.state_id);
+            if (stateBBox){
+              const maxR = Math.max(stateBBox.w, stateBBox.h) * 0.35;
+              const angle = (idx * 137.5) * Math.PI / 180;
+              const rad = maxR * (0.3 + (idx % 4) * 0.15);
+              lng = s.lng + Math.cos(angle) * rad;
+              lat = s.lat + Math.sin(angle) * rad * 0.7;
+            }
+          }
+
+          const pt = projectLatLng(lat, lng);
+          if (!pt) return;
+
+          const scale = window.getStructureScale ? window.getStructureScale(s.state_id || s.iso) : 1;
+          if (window.drawStructureSkin) {
+            window.drawStructureSkin(layer, pt, s.type, s.ownerColor, s.ownerColor, scale);
+          }
+        });
+      });
+
+      applyStructuresVisibility();
+    } catch(e){ console.error('drawAllStructuresSVG 44', e); }
+  };
+
+  const _origRenderMap44 = renderMap;
+  renderMap = async function(){
+    await _origRenderMap44();
+    setTimeout(()=>{ try { window.drawAllStructuresSVG(); applyStructuresVisibility(); } catch(e){} }, 500);
+  };
+
+  setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1500);
+})();
 </script>
 </body>
 </html>
