@@ -3512,6 +3512,200 @@ function startRealtimeUpdate(){
   setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1200);
   setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 4000);
 })();
+  // ============ ESTRUTURAS ESCALADAS PROPORCIONAIS AO TERRITÓRIO ============
+(function(){
+  if (window.__scaleFix43) return;
+  window.__scaleFix43 = true;
+
+  window.__bboxCache = window.__bboxCache || {};
+
+  function calcBBox(feature){
+    try {
+      const pts = [];
+      flattenCoords(feature.geometry.coordinates, pts);
+      if (pts.length === 0) return null;
+      let minX = 1e9, maxX = -1e9, minY = 1e9, maxY = -1e9;
+      for (const [lng, lat] of pts) {
+        if (lng < minX) minX = lng;
+        if (lng > maxX) maxX = lng;
+        if (lat < minY) minY = lat;
+        if (lat > maxY) maxY = lat;
+      }
+      return { minLng: minX, maxLng: maxX, minLat: minY, maxLat: maxY };
+    } catch(e){ return null; }
+  }
+
+  function getTerritoryBBox(iso){
+    if (!iso) return null;
+    if (window.__bboxCache[iso]) return window.__bboxCache[iso];
+
+    if (window.__statesCache) {
+      for (const cc3 in window.__statesCache) {
+        const gj = window.__statesCache[cc3];
+        if (!gj || !gj.features) continue;
+        const st = gj.features.find(f => {
+          const p = f.properties || {};
+          const sid = p.shapeISO || p.iso_3166_2 || p.shapeName;
+          return sid === iso;
+        });
+        if (st) {
+          const bbox = calcBBox(st);
+          if (bbox) { window.__bboxCache[iso] = bbox; return bbox; }
+        }
+      }
+    }
+
+    if (mapData && mapData.features) {
+      const feat = mapData.features.find(f => {
+        const raw = f.properties?.iso_a3;
+        return ((raw && raw !== '-99') ? raw : (f.id || raw)) === iso;
+      });
+      if (feat) {
+        const bbox = calcBBox(feat);
+        if (bbox) { window.__bboxCache[iso] = bbox; return bbox; }
+      }
+    }
+    return null;
+  }
+
+  function getStructureScale(iso){
+    if (!mapBounds) return 1;
+    const bbox = getTerritoryBBox(iso);
+    if (!bbox) return 1;
+    const w = ((bbox.maxLng - bbox.minLng) / (mapBounds.maxX - mapBounds.minX)) * 1000;
+    const h = ((bbox.maxLat - bbox.minLat) / (mapBounds.maxY - mapBounds.minY)) * 500;
+    const diag = Math.sqrt(w * w + h * h);
+    let scale = diag / 150;
+    scale = Math.max(0.2, Math.min(2.0, scale));
+    return scale;
+  }
+  window.getStructureScale = getStructureScale;
+
+  const _origDrawSkin43 = window.drawStructureSkin;
+  window.drawStructureSkin = function(layer, pt, type, borderCol, ownerColor, scale){
+    scale = scale || 1;
+    _origDrawSkin43(layer, pt, type, borderCol, ownerColor);
+    const lastG = layer.lastElementChild;
+    if (lastG && lastG.getAttribute('class') === 'structure-skin') {
+      const curTransform = lastG.getAttribute('transform') || '';
+      if (curTransform.startsWith('translate(')) {
+        lastG.setAttribute('transform', curTransform + ` scale(${scale})`);
+      }
+    }
+  };
+
+  window.drawAllStructuresSVG = async function(){
+    const layer = document.querySelector('.structure-layer-v38');
+    if (!layer || !mapBounds) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if (!allGS) return;
+      layer.innerHTML = '';
+      allGS.forEach(g=>{
+        if (g.eliminated) return;
+        const ownerColor = countryColor(g.country);
+        const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+        const buildCounts = g.buildings || {};
+        const shownByType = {};
+        positions.forEach(s=>{
+          const allowed = parseInt(buildCounts[s.type]) || 0;
+          shownByType[s.type] = (shownByType[s.type]||0) + 1;
+          if (shownByType[s.type] > allowed) return;
+          const pt = projectLatLng(s.lat, s.lng);
+          if (!pt) return;
+          const scale = getStructureScale(s.state_id || s.iso);
+          window.drawStructureSkin(layer, pt, s.type, ownerColor, ownerColor, scale);
+        });
+        const terrList = Array.isArray(g.territories) && g.territories.length ? g.territories : [g.country];
+        Object.keys(buildCounts).forEach(bId=>{
+          const total = parseInt(buildCounts[bId]) || 0;
+          const placed = shownByType[bId] || 0;
+          const missing = total - placed;
+          if (missing <= 0) return;
+          for (let n=0; n<missing; n++){
+            const tId = terrList[(placed + n) % terrList.length];
+            const ctr = countryCenter(tId);
+            if (!ctr || (ctr.lat===0 && ctr.lng===0)) continue;
+            const seed = hashCode(g.country + bId + n + "fb");
+            const angle = ((seed % 360) * Math.PI) / 180;
+            const rad = (1.2 + (seed % 4)) * 0.8;
+            const lat = ctr.lat + Math.sin(angle) * rad * 0.7;
+            const lng = ctr.lng + Math.cos(angle) * rad;
+            const pt = projectLatLng(lat, lng);
+            if (!pt) continue;
+            const scale = getStructureScale(tId);
+            window.drawStructureSkin(layer, pt, bId, ownerColor, ownerColor, scale);
+          }
+        });
+      });
+    } catch(e){ console.error('drawAllStructuresSVG scaled', e); }
+  };
+
+  const _origRenderStates43 = renderStatesOnMap;
+  renderStatesOnMap = async function(force){
+    await _origRenderStates43(force);
+    try {
+      document.querySelectorAll('.state-layer .map-state').forEach(el=>{
+        if (el.__rebound43) return;
+        el.__rebound43 = true;
+        const prevClick = el.onclick;
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          if (window.__pendingBuildType) {
+            try {
+              const owner = el.getAttribute('data-owner') || el.getAttribute('data-country');
+              const stateId = el.getAttribute('data-state');
+              const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+              if (!terrList.includes(owner)) { toast("❌ Só pode construir em territórios SEUS"); return; }
+              const bbox = el.getBBox();
+              const cx = bbox.x + bbox.width/2;
+              const cy = bbox.y + bbox.height/2;
+              const {minX, maxX, minY, maxY} = mapBounds;
+              const lng = minX + (cx / 1000) * (maxX - minX);
+              const lat = maxY - (cy / 500) * (maxY - minY);
+              const type = window.__pendingBuildType;
+              window.__pendingBuildType = null;
+              window.placeStructureWithState(type, owner, lat, lng, stateId);
+              return;
+            } catch(e){ console.warn('state build scaled', e); }
+          }
+          if (typeof prevClick === 'function') prevClick.call(el, ev);
+        };
+      });
+    } catch(e){}
+  };
+
+  window.placeStructureWithState = async function(type, iso, lat, lng, stateId){
+    const b = BUILDINGS.find(x=>x.id===type);
+    if (!b || (gameState.economy||0) < b.cost) { toast("❌ Economia insuficiente"); return; }
+    const newStruct = {id: Date.now() + Math.random(), type, iso, state_id: stateId, lat, lng};
+    gameState.economy -= b.cost;
+    gameState.buildings = Object.assign({}, gameState.buildings || {});
+    gameState.buildings[type] = (gameState.buildings[type]||0) + 1;
+    gameState.structure_positions = [...(gameState.structure_positions || []), newStruct];
+    if (type === 'capital') gameState.political += 2;
+    if (type === 'factory') gameState.labor += 50;
+    if (type === 'barracks') {
+      gameState.defense += 5;
+      const maxA = getMaxArmy();
+      if ((gameState.army||0) < maxA) gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+    }
+    if (type === 'fortress') gameState.defense += 10;
+    if (type === 'bank') gameState.economy += 100;
+    await sb.from('game_states').update({
+      economy: gameState.economy, labor: gameState.labor,
+      political: gameState.political, defense: gameState.defense,
+      army: gameState.army, buildings: gameState.buildings,
+      structure_positions: gameState.structure_positions
+    }).eq('user_id', user.id);
+    toast(`✅ ${b.name} construído!`);
+    updateStats();
+    renderBuildContent();
+    setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 300);
+  };
+
+  setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1500);
+})();
 </script>
 </body>
 </html>
