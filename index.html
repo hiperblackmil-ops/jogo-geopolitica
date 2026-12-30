@@ -3976,6 +3976,103 @@ function startRealtimeUpdate(){
 
   setTimeout(()=>{ try { renderStatesOnMap(true); } catch(e){} }, 1500);
 })();
+  // ============ FIX 46: MAPA INTEIRO MAIOR (DEFAULT 3x + MIN ZOOM 1x + PAÍS 90% TELA) ============
+(function(){
+  if (window.__mapSize46) return;
+  window.__mapSize46 = true;
+
+  const DEFAULT_ZOOM = 3;        // era 2.5 → agora 3 (mapa 20% maior)
+  const MIN_ZOOM = 1;             // era 0.5 → agora 1 (nunca fica no zoom-out "mundo minúsculo")
+  const MAX_ZOOM = 30;
+  const COUNTRY_PADDING = 0.9;    // era 0.65 → país ocupa 90% da tela (antes 65%)
+
+  window.mapZoomIn = function(){
+    mapZoom = Math.min(MAX_ZOOM, mapZoom * 1.25);
+    if(typeof applyMapTransform === 'function') applyMapTransform();
+  };
+  window.mapZoomOut = function(){
+    mapZoom = Math.max(MIN_ZOOM, mapZoom / 1.25);
+    if(typeof applyMapTransform === 'function') applyMapTransform();
+  };
+  window.mapReset = function(){
+    mapZoom = DEFAULT_ZOOM;
+    mapPanX = 500 - 500 * DEFAULT_ZOOM;
+    mapPanY = 250 - 250 * DEFAULT_ZOOM;
+    if(typeof applyMapTransform === 'function') applyMapTransform();
+  };
+
+  // Reimplementa bbox do país (fix 40's tava dentro de IIFE)
+  function getCountryBBoxSvgLocal(iso){
+    if(!mapData || !mapBounds) return null;
+    const feature = mapData.features.find(f => {
+      const raw = f.properties.iso_a3;
+      const fid = (raw && raw !== '-99') ? raw : (f.id || raw);
+      return fid === iso;
+    });
+    if(!feature) return null;
+    const pts = [];
+    flattenCoords(feature.geometry.coordinates, pts);
+    if(pts.length === 0) return null;
+    const {minX, maxX, minY, maxY} = mapBounds;
+    const w = maxX - minX, h = maxY - minY;
+    let cMinX=1e9, cMaxX=-1e9, cMinY=1e9, cMaxY=-1e9;
+    for(const [lng, lat] of pts){
+      if(lng < cMinX) cMinX = lng;
+      if(lng > cMaxX) cMaxX = lng;
+      if(lat < cMinY) cMinY = lat;
+      if(lat > cMaxY) cMaxY = lat;
+    }
+    return {
+      x1: ((cMinX - minX) / w) * 1000,
+      x2: ((cMaxX - minX) / w) * 1000,
+      y1: ((maxY - cMaxY) / h) * 500,
+      y2: ((maxY - cMinY) / h) * 500
+    };
+  }
+
+  window.zoomToCountry = function(iso){
+    const bbox = getCountryBBoxSvgLocal(iso);
+    if(!bbox) return;
+    const w = bbox.x2 - bbox.x1, h = bbox.y2 - bbox.y1;
+    if(w < 0.3 || h < 0.3) return;
+    const cx = (bbox.x1 + bbox.x2) / 2;
+    const cy = (bbox.y1 + bbox.y2) / 2;
+    const zx = (1000 * COUNTRY_PADDING) / Math.max(w, 0.3);
+    const zy = (500 * COUNTRY_PADDING) / Math.max(h, 0.3);
+    mapZoom = Math.min(Math.min(zx, zy), MAX_ZOOM);
+    if(mapZoom < 2) mapZoom = 2;
+    mapPanX = 500 - cx * mapZoom;
+    mapPanY = 250 - cy * mapZoom;
+    if(typeof applyMapTransform === 'function') applyMapTransform();
+  };
+
+  // Garante que wheel respeita MIN_ZOOM=1
+  const _origSetup46 = setupMapControls;
+  setupMapControls = function(svg){
+    _origSetup46(svg);
+    svg.onwheel = (e)=>{
+      e.preventDefault();
+      mapZoom *= e.deltaY < 0 ? 1.15 : 0.87;
+      mapZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, mapZoom));
+      if(typeof applyMapTransform === 'function') applyMapTransform();
+    };
+  };
+
+  // Ao entrar no jogo, dá zoom maior no país
+  const _origEnter46 = enterGame;
+  enterGame = async function(){
+    await _origEnter46();
+    setTimeout(()=>{ if(profile && profile.country && window.zoomToCountry) window.zoomToCountry(profile.country); }, 1200);
+    setTimeout(()=>{ if(profile && profile.country && window.zoomToCountry) window.zoomToCountry(profile.country); }, 3500);
+  };
+
+  // Aplica já na sessão atual
+  setTimeout(()=>{
+    if(profile && profile.country && window.zoomToCountry){
+      window.zoomToCountry(profile.country);
+    }
+  }, 800);
+})();
 </script>
 </body>
 </html>
