@@ -3173,6 +3173,169 @@ function startRealtimeUpdate(){
   }
   checkAdmin();
 })();
+  // ============ PAÍSES MAIORES: AUTO-ZOOM + ZOOM 30x + BOTÃO 🎯 + CLIQUE EM ESTADO ============
+(function(){
+  if(window.__blocoZoom40) return;
+  window.__blocoZoom40 = true;
+
+  const MAX_ZOOM = 30;
+  const MIN_ZOOM = 0.5;
+  const DEFAULT_ZOOM = 2.5;
+
+  function getCountryBBoxSvg(iso){
+    if(!mapData || !mapBounds) return null;
+    const feature = mapData.features.find(f => {
+      const raw = f.properties.iso_a3;
+      const fid = (raw && raw !== '-99') ? raw : (f.id || raw);
+      return fid === iso;
+    });
+    if(!feature) return null;
+    const pts = [];
+    flattenCoords(feature.geometry.coordinates, pts);
+    if(pts.length === 0) return null;
+    const {minX, maxX, minY, maxY} = mapBounds;
+    const w = maxX - minX, h = maxY - minY;
+    let cMinX=1e9, cMaxX=-1e9, cMinY=1e9, cMaxY=-1e9;
+    for(const [lng, lat] of pts){
+      if(lng < cMinX) cMinX = lng;
+      if(lng > cMaxX) cMaxX = lng;
+      if(lat < cMinY) cMinY = lat;
+      if(lat > cMaxY) cMaxY = lat;
+    }
+    return {
+      x1: ((cMinX - minX) / w) * 1000,
+      x2: ((cMaxX - minX) / w) * 1000,
+      y1: ((maxY - cMaxY) / h) * 500,
+      y2: ((maxY - cMinY) / h) * 500
+    };
+  }
+
+  window.zoomToCountry = function(iso){
+    const bbox = getCountryBBoxSvg(iso);
+    if(!bbox) return;
+    const w = bbox.x2 - bbox.x1, h = bbox.y2 - bbox.y1;
+    if(w < 0.3 || h < 0.3) return;
+    const cx = (bbox.x1 + bbox.x2) / 2;
+    const cy = (bbox.y1 + bbox.y2) / 2;
+    const padding = 0.65;
+    const zx = (1000 * padding) / Math.max(w, 0.3);
+    const zy = (500 * padding) / Math.max(h, 0.3);
+    mapZoom = Math.min(Math.min(zx, zy), MAX_ZOOM);
+    if(mapZoom < 1.5) mapZoom = 1.5;
+    mapPanX = 500 - cx * mapZoom;
+    mapPanY = 250 - cy * mapZoom;
+    if(typeof applyMapTransform === 'function') applyMapTransform();
+  };
+
+  window.mapZoomIn = function(){ mapZoom = Math.min(MAX_ZOOM, mapZoom * 1.25); if(typeof applyMapTransform === 'function') applyMapTransform(); };
+  window.mapZoomOut = function(){ mapZoom = Math.max(MIN_ZOOM, mapZoom / 1.25); if(typeof applyMapTransform === 'function') applyMapTransform(); };
+  window.mapReset = function(){ mapZoom = DEFAULT_ZOOM; mapPanX = 500 - 500*DEFAULT_ZOOM; mapPanY = 250 - 250*DEFAULT_ZOOM; if(typeof applyMapTransform === 'function') applyMapTransform(); };
+
+  const _origSetup40 = setupMapControls;
+  setupMapControls = function(svg){
+    _origSetup40(svg);
+    svg.onwheel = (e)=>{ e.preventDefault(); mapZoom *= e.deltaY<0?1.15:0.87; mapZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, mapZoom)); if(typeof applyMapTransform === 'function') applyMapTransform(); };
+  };
+
+  const _origEnter40 = enterGame;
+  enterGame = async function(){
+    await _origEnter40();
+    setTimeout(()=>{ if(profile && profile.country) window.zoomToCountry(profile.country); }, 1200);
+    setTimeout(()=>{ if(profile && profile.country) window.zoomToCountry(profile.country); }, 3500);
+  };
+
+  setInterval(()=>{
+    const zc = document.getElementById('zoom-controls');
+    if(zc && !document.getElementById('zoom-my-country')){
+      const btn = document.createElement('button');
+      btn.id = 'zoom-my-country';
+      btn.textContent = '🎯';
+      btn.style.fontSize = '.9em';
+      btn.onclick = ()=>{ if(profile && profile.country) window.zoomToCountry(profile.country); };
+      zc.insertBefore(btn, zc.firstChild);
+    }
+  }, 1500);
+
+  const _origRenderStates40 = renderStatesOnMap;
+  renderStatesOnMap = async function(force){
+    await _origRenderStates40(force);
+    try {
+      document.querySelectorAll('.state-layer .map-state').forEach(el=>{
+        if(el.__rebound40) return;
+        el.__rebound40 = true;
+        const origClick = el.onclick;
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          if(window.__pendingBuildType){
+            try {
+              const owner = el.getAttribute('data-owner') || el.getAttribute('data-country');
+              const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+              if(!terrList.includes(owner)){ toast("❌ Só pode construir em territórios SEUS"); return; }
+              const bbox = el.getBBox();
+              const cx = bbox.x + bbox.width/2;
+              const cy = bbox.y + bbox.height/2;
+              const {minX, maxX, minY, maxY} = mapBounds;
+              const lng = minX + (cx / 1000) * (maxX - minX);
+              const lat = maxY - (cy / 500) * (maxY - minY);
+              const type = window.__pendingBuildType;
+              window.__pendingBuildType = null;
+              window.placeStructureAtWithCoords(type, owner, lat, lng);
+              return;
+            } catch(e){ console.warn('state build', e); }
+          }
+          if(typeof origClick === 'function') origClick.call(el, ev);
+        };
+      });
+    } catch(e){}
+  };
+
+  window.placeStructureAtWithCoords = async function(type, iso, lat, lng){
+    const b = BUILDINGS.find(x=>x.id===type);
+    if(!b || (gameState.economy||0) < b.cost){ toast("❌ Economia insuficiente"); return; }
+    const newStruct = {id: Date.now() + Math.random(), type, iso, lat, lng};
+    gameState.economy -= b.cost;
+    gameState.buildings = Object.assign({}, gameState.buildings || {});
+    gameState.buildings[type] = (gameState.buildings[type]||0) + 1;
+    gameState.structure_positions = [...(gameState.structure_positions || []), newStruct];
+    if(type === 'capital') gameState.political += 2;
+    if(type === 'factory') gameState.labor += 50;
+    if(type === 'barracks'){
+      gameState.defense += 5;
+      const maxA = getMaxArmy();
+      if((gameState.army||0) < maxA) gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+    }
+    if(type === 'fortress') gameState.defense += 10;
+    if(type === 'bank') gameState.economy += 100;
+    await sb.from('game_states').update({
+      economy: gameState.economy, labor: gameState.labor,
+      political: gameState.political, defense: gameState.defense,
+      army: gameState.army, buildings: gameState.buildings,
+      structure_positions: gameState.structure_positions
+    }).eq('user_id', user.id);
+    toast(`✅ ${b.name} construído!`);
+    updateStats();
+    renderBuildContent();
+    if(typeof drawAllStructuresSVG === 'function') await drawAllStructuresSVG();
+  };
+
+  const _origRenderDiplo40 = renderDiplo;
+  renderDiplo = async function(){
+    await _origRenderDiplo40();
+    try {
+      document.querySelectorAll('#diplo-content .diplo-item .title').forEach(el=>{
+        if(el.__rebound40) return;
+        el.__rebound40 = true;
+        el.style.cursor = 'pointer';
+        el.onclick = (ev)=>{
+          ev.stopPropagation();
+          const txt = el.textContent || '';
+          const matched = COUNTRIES.find(c => txt.includes(c.flag));
+          if(matched) window.zoomToCountry(matched.id);
+        };
+      });
+    } catch(e){}
+  };
+})();
 </script>
 </body>
 </html>
