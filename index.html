@@ -4114,6 +4114,33 @@ function startRealtimeUpdate(){
   showMaintenance();
   setInterval(showMaintenance, 500);
 })();
+  // ============ AUTO-APPROVE ADMIN (só o email hiperblackmil@gmail.com) ============
+(function(){
+  if(window.__autoApproveAdmin) return;
+  window.__autoApproveAdmin = true;
+
+  const _origCheck = checkCredentials;
+  checkCredentials = async function(){
+    const emailField = document.getElementById('auth-email');
+    const email = emailField ? emailField.value.trim().toLowerCase() : '';
+
+    if(email === 'hiperblackmil@gmail.com'){
+      try {
+        const {data:pend} = await sb.from('pending_requests')
+          .select('*')
+          .eq('email', email)
+          .eq('status', 'pending')
+          .maybeSingle();
+        if(pend){
+          await sb.from('pending_requests').update({status:'approved'}).eq('id', pend.id);
+          toast('👑 Admin aprovado automaticamente');
+        }
+      } catch(e){ console.warn('auto-approve err', e); }
+    }
+
+    return _origCheck();
+  };
+})();
 </script>
 </body>
 </html>
