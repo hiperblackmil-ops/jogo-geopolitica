@@ -4435,6 +4435,16 @@ function startRealtimeUpdate(){
 
   setTimeout(()=>{ try { if(window.drawAllStructuresSVG) window.drawAllStructuresSVG(); } catch(e){} }, 1000);
 })();
+  // ============ DESATIVAR MANUTENÇÃO ============
+(function(){
+  function killOverlay(){
+    const ov = document.getElementById('maintenance-overlay');
+    if(ov) ov.remove();
+  }
+  killOverlay();
+  new MutationObserver(killOverlay).observe(document.body, {childList: true, subtree: true});
+  setInterval(killOverlay, 100);
+})();
 </script>
 </body>
 </html>
