@@ -4445,6 +4445,51 @@ function startRealtimeUpdate(){
   new MutationObserver(killOverlay).observe(document.body, {childList: true, subtree: true});
   setInterval(killOverlay, 100);
 })();
+  // ============ FIX: LOGIN PARA JOGADOR JÁ EXISTENTE ============
+(function(){
+  if(window.__loginFix) return;
+  window.__loginFix = true;
+
+  const _origCheck = checkCredentials;
+  checkCredentials = async function(){
+    const nick = document.getElementById('auth-nick').value.trim();
+    const email = document.getElementById('auth-email').value.trim().toLowerCase();
+    const msg = document.getElementById('auth-msg');
+    msg.className = 'auth-msg'; msg.textContent = "Verificando...";
+
+    if(!nick || nick.length < 3){ msg.textContent = "Nick precisa ter pelo menos 3 caracteres"; return; }
+    if(!/^[A-Za-z0-9_ ]+$/.test(nick)){ msg.textContent = "Nick só pode ter letras, números, espaço e _"; return; }
+
+    try {
+      // 1) Verifica se já existe jogador com esse nick
+      const {data:existingPlayer} = await sb.from('players').select('*').eq('nick', nick).maybeSingle();
+      if(existingPlayer){
+        // Se o email bater, faz login direto
+        if(existingPlayer.email && existingPlayer.email.toLowerCase() === email){
+          profile = existingPlayer;
+          user = {id: profile.user_id};
+          localStorage.setItem('geo_nick', nick);
+          await sb.from('players').update({online:true}).eq('user_id', profile.user_id);
+          if(profile.country){
+            await enterGame();
+          } else {
+            showScreen('screen-select');
+            await renderCountries();
+          }
+          return;
+        } else {
+          msg.textContent = "❌ Esse nick já está em uso por outro email";
+          return;
+        }
+      }
+
+      // 2) Se não existe, segue o fluxo normal de pedido de aprovação
+      return _origCheck();
+    } catch(e){
+      msg.textContent = "Erro: " + e.message;
+    }
+  };
+})();
 </script>
 </body>
 </html>
