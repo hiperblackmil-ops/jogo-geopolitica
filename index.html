@@ -4141,6 +4141,113 @@ function startRealtimeUpdate(){
     return _origCheck();
   };
 })();
+  // ============ FIX 49: ESTRUTURA MENOR + CLIQUE EXATO NO LOCAL ============
+(function(){
+  if (window.__fix49) return;
+  window.__fix49 = true;
+
+  // 1) Escala MUITO menor que antes (0.15 até 0.3, contra 0.2 até 2.0 antigo)
+  window.getStructureScale = function(iso){
+    if (!iso || !mapBounds) return 0.25;
+    let diag = 0;
+    if (window.__bboxCache && window.__bboxCache[iso]){
+      const b = window.__bboxCache[iso];
+      const w = ((b.maxLng - b.minLng) / (mapBounds.maxX - mapBounds.minX)) * 1000;
+      const h = ((b.maxLat - b.minLat) / (mapBounds.maxY - mapBounds.minY)) * 500;
+      diag = Math.sqrt(w*w + h*h);
+    }
+    if (!diag && window.getStateBBoxSize){
+      const sb = window.getStateBBoxSize(iso);
+      if (sb){
+        const w = (sb.w / (mapBounds.maxX - mapBounds.minX)) * 1000;
+        const h = (sb.h / (mapBounds.maxY - mapBounds.minY)) * 500;
+        diag = Math.sqrt(w*w + h*h);
+      }
+    }
+    if (!diag && mapData && mapData.features){
+      const f = mapData.features.find(x => {
+        const raw = x.properties?.iso_a3;
+        return ((raw && raw !== '-99') ? raw : (x.id || raw)) === iso;
+      });
+      if (f){
+        const pts = [];
+        flattenCoords(f.geometry.coordinates, pts);
+        let mnX=1e9,mxX=-1e9,mnY=1e9,mxY=-1e9;
+        for (const [lng, lat] of pts){
+          if (lng<mnX)mnX=lng; if (lng>mxX)mxX=lng;
+          if (lat<mnY)mnY=lat; if (lat>mxY)mxY=lat;
+        }
+        const w = ((mxX - mnX) / (mapBounds.maxX - mapBounds.minX)) * 1000;
+        const h = ((mxY - mnY) / (mapBounds.maxY - mapBounds.minY)) * 500;
+        diag = Math.sqrt(w*w + h*h);
+      }
+    }
+    if (!diag) return 0.25;
+    if (diag < 30) return 0.15;
+    if (diag < 100) return 0.2;
+    if (diag < 300) return 0.25;
+    return 0.3;
+  };
+
+  // 2) Clique exato via capture phase — intercepta antes dos handlers antigos
+  function getClickLatLng(svg, ev){
+    try {
+      if (!svg || !mapBounds) return null;
+      let cx, cy;
+      if (ev.clientX !== undefined) { cx = ev.clientX; cy = ev.clientY; }
+      else if (ev.touches && ev.touches[0]) { cx = ev.touches[0].clientX; cy = ev.touches[0].clientY; }
+      else if (ev.changedTouches && ev.changedTouches[0]) { cx = ev.changedTouches[0].clientX; cy = ev.changedTouches[0].clientY; }
+      else return null;
+      const mapGroup = document.getElementById('map-group');
+      if (!mapGroup) return null;
+      const ctm = mapGroup.getScreenCTM();
+      if (!ctm) return null;
+      const pt = svg.createSVGPoint();
+      pt.x = cx; pt.y = cy;
+      const world = pt.matrixTransform(ctm.inverse());
+      const { minX, maxX, minY, maxY } = mapBounds;
+      const lng = minX + (world.x / 1000) * (maxX - minX);
+      const lat = maxY - (world.y / 500) * (maxY - minY);
+      return { lat, lng };
+    } catch(e){ return null; }
+  }
+
+  function attachCapture(){
+    const svg = document.getElementById('map-svg');
+    if (!svg || svg.__capture49) return;
+    svg.__capture49 = true;
+    svg.addEventListener('click', function(ev){
+      if (!window.__pendingBuildType) return;
+      const t = ev.target;
+      const iso = t.getAttribute('data-iso') || t.getAttribute('data-country');
+      const stateId = t.getAttribute('data-state');
+      const owner = t.getAttribute('data-owner') || iso;
+      if (!iso || !owner) return;
+      const terrList = Array.isArray(gameState.territories) ? gameState.territories : [gameState.country];
+      if (!terrList.includes(owner)){
+        toast("❌ Só pode construir em territórios SEUS");
+        window.__pendingBuildType = null;
+        ev.stopPropagation(); ev.preventDefault(); return;
+      }
+      const coords = getClickLatLng(svg, ev);
+      if (!coords){
+        toast("❌ Erro ao calcular posição");
+        window.__pendingBuildType = null;
+        ev.stopPropagation(); ev.preventDefault(); return;
+      }
+      const type = window.__pendingBuildType;
+      window.__pendingBuildType = null;
+      if (window.placeStructureWithState){
+        window.placeStructureWithState(type, owner, coords.lat, coords.lng, stateId);
+      }
+      ev.stopPropagation(); ev.preventDefault();
+    }, true);
+  }
+
+  setInterval(attachCapture, 2000);
+  setTimeout(attachCapture, 800);
+  setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1200);
+})();
 </script>
 </body>
 </html>
