@@ -4248,6 +4248,74 @@ function startRealtimeUpdate(){
   setTimeout(attachCapture, 800);
   setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 1200);
 })();
+  // ============ FIX 50: ESTRUTURA NÃO BLOQUEIA CLIQUE + SCALE FORÇADO ============
+(function(){
+  if (window.__fix50) return;
+  window.__fix50 = true;
+
+  // 1) Enquanto estiver posicionando estrutura, esconde pointer-events das estruturas e exércitos
+  setInterval(()=>{
+    const placing = !!window.__pendingBuildType;
+    const stLayer = document.querySelector('.structure-layer-v38');
+    const arLayer = document.querySelector('.army-layer');
+    if(stLayer) stLayer.style.pointerEvents = placing ? 'none' : '';
+    if(arLayer) arLayer.style.pointerEvents = placing ? 'none' : '';
+  }, 150);
+
+  // 2) Força scale SEMPRE entre 0.1 e 0.22 (nunca gigante)
+  const _origSkin50 = window.drawStructureSkin;
+  window.drawStructureSkin = function(layer, pt, type, borderCol, ownerColor, scale){
+    scale = parseFloat(scale) || 0.18;
+    scale = Math.max(0.1, Math.min(0.22, scale));
+    return _origSkin50(layer, pt, type, borderCol, ownerColor, scale);
+  };
+
+  // 3) Redefine placeStructureWithState garantindo lat/lng EXATOS
+  window.placeStructureWithState = async function(type, iso, lat, lng, stateId){
+    const b = BUILDINGS.find(x=>x.id===type);
+    if(!b || (gameState.economy||0) < b.cost){ toast("❌ Economia insuficiente"); return; }
+    if(!lat || !lng){ toast("❌ Posição inválida"); return; }
+    const newStruct = {
+      id: Date.now() + Math.random(),
+      type, iso, state_id: stateId || null,
+      lat: Number(lat), lng: Number(lng)
+    };
+    gameState.economy -= b.cost;
+    gameState.buildings = Object.assign({}, gameState.buildings || {});
+    gameState.buildings[type] = (gameState.buildings[type]||0) + 1;
+    gameState.structure_positions = [...(gameState.structure_positions || []), newStruct];
+    if(type === 'capital') gameState.political += 2;
+    if(type === 'factory') gameState.labor += 50;
+    if(type === 'barracks'){
+      gameState.defense += 5;
+      const maxA = getMaxArmy();
+      if((gameState.army||0) < maxA) gameState.army = Math.min(maxA, (gameState.army||0) + 50);
+    }
+    if(type === 'fortress') gameState.defense += 10;
+    if(type === 'bank') gameState.economy += 100;
+    await sb.from('game_states').update({
+      economy: gameState.economy, labor: gameState.labor,
+      political: gameState.political, defense: gameState.defense,
+      army: gameState.army, buildings: gameState.buildings,
+      structure_positions: gameState.structure_positions
+    }).eq('user_id', user.id);
+    toast(`✅ ${b.name} posicionado!`);
+    updateStats();
+    renderBuildContent();
+    setTimeout(()=>{ try { window.drawAllStructuresSVG(); } catch(e){} }, 250);
+  };
+
+  // 4) Garante que onclick do país/estado não seja sobrescrito por antigos
+  const _origOnMapClick50 = onMapClick;
+  onMapClick = function(iso, ev){
+    if(window.__pendingBuildType) return; // capture do FIX 49 já resolveu
+    return _origOnMapClick50 ? _origOnMapClick50(iso, ev) : null;
+  };
+
+  // 5) Redesenha com escala capada
+  setTimeout(()=>{ try { if(window.drawAllStructuresSVG) window.drawAllStructuresSVG(); } catch(e){} }, 800);
+  setTimeout(()=>{ try { if(window.drawAllStructuresSVG) window.drawAllStructuresSVG(); } catch(e){} }, 2500);
+})();
 </script>
 </body>
 </html>
