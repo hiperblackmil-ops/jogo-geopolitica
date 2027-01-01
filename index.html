@@ -5246,6 +5246,77 @@ function startRealtimeUpdate(){
     } catch(e){ console.warn('investment calc', e); }
   }, 30000);
 })();
+  // ============ FIX 64: PEDIDO INVÁLIDO — MENSAGEM CLARA + PROTEÇÃO DUPLO CLICK ============
+(function(){
+  if (window.__fix64) return;
+  window.__fix64 = true;
+
+  const _origRespond64 = respondProposal;
+  respondProposal = async function(id, decision){
+    // Previne duplo-click / dupla resposta
+    if (window.__respondingSet && window.__respondingSet[id]) {
+      return;
+    }
+    window.__respondingSet = window.__respondingSet || {};
+    window.__respondingSet[id] = true;
+
+    try {
+      const {data:p} = await sb.from('proposals').select('*').eq('id', id).maybeSingle();
+      if (!p){
+        toast("❌ Esse pedido já não existe (foi cancelado ou apagado)");
+        delete window.__respondingSet[id];
+        openProposalsPanel();
+        return;
+      }
+      if (p.status !== 'pending'){
+        toast(p.status === 'accepted' ? "✅ Esse pedido já foi aceito" : "❌ Esse pedido já foi negado");
+        delete window.__respondingSet[id];
+        openProposalsPanel();
+        return;
+      }
+      // Chama o respondProposal original
+      await _origRespond64(id, decision);
+    } catch(e){
+      console.warn('respondProposal', e);
+      toast("❌ Erro ao processar o pedido. Tente novamente.");
+      openProposalsPanel();
+    } finally {
+      delete window.__respondingSet[id];
+    }
+  };
+
+  // Também conserta o respondPeace (pedido de paz) do mesmo jeito
+  const _origPeace64 = respondPeace;
+  if (typeof _origPeace64 === 'function') {
+    respondPeace = async function(id, decision){
+      if (window.__respondingSet && window.__respondingSet['p'+id]) return;
+      window.__respondingSet = window.__respondingSet || {};
+      window.__respondingSet['p'+id] = true;
+      try {
+        const {data:p} = await sb.from('peace_requests').select('*').eq('id', id).maybeSingle();
+        if (!p){
+          toast("❌ Pedido de paz já não existe");
+          delete window.__respondingSet['p'+id];
+          openProposalsPanel();
+          return;
+        }
+        if (p.status !== 'pending'){
+          toast(p.status === 'accepted' ? "✅ Pedido de paz já aceito" : "❌ Pedido de paz já negado");
+          delete window.__respondingSet['p'+id];
+          openProposalsPanel();
+          return;
+        }
+        await _origPeace64(id, decision);
+      } catch(e){
+        console.warn('respondPeace', e);
+        toast("❌ Erro no pedido de paz. Tente novamente.");
+        openProposalsPanel();
+      } finally {
+        delete window.__respondingSet['p'+id];
+      }
+    };
+  }
+})();
 </script>
 </body>
 </html>
