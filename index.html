@@ -5317,6 +5317,176 @@ function startRealtimeUpdate(){
     };
   }
 })();
+  // ============ FIX 65: BOICOTE/DÍVIDA + PAINEL DE CRESCIMENTO MENSAL ============
+(function(){
+  if (window.__fix65) return;
+  window.__fix65 = true;
+
+  // 1) Criar dívida (boicote) para outro país
+  window.createDebt = async function(targetCountry, amount){
+    if (!profile || !gameState) return;
+    if (targetCountry === profile.country){ toast("❌ Não pode cobrar de si mesmo"); return; }
+    amount = parseInt(amount);
+    if (!amount || amount <= 0){ toast("❌ Valor inválido"); return; }
+    if (!confirm(`Cobrar ${fmt(amount)}💰 de ${targetCountry}?`)) return;
+    try {
+      const {error} = await sb.from('debts').insert({
+        from_country: profile.country,
+        to_country: targetCountry,
+        amount: amount,
+        paid: 0,
+        status: 'open'
+      });
+      if (error) throw error;
+      toast(`📜 Dívida de ${fmt(amount)}💰 registrada contra ${targetCountry}!`);
+    } catch(e){ toast("Erro: " + e.message); }
+  };
+
+  // 2) Painel de dívidas (a pagar e a receber)
+  window.openDebtsPanel = async function(){
+    try {
+      const {data:mine} = await sb.from('debts').select('*').or(`from_country.eq.${profile.country},to_country.eq.${profile.country}`).neq('status', 'paid');
+      let html = `<h3>💸 Dívidas & Boicotes</h3>`;
+
+      const toPay = (mine||[]).filter(d => d.to_country === profile.country);
+      const toReceive = (mine||[]).filter(d => d.from_country === profile.country);
+
+      html += `<h4 style="color:#ffb300;margin:10px 0 6px">📥 Dívidas a pagar (você deve):</h4>`;
+      html += toPay.length ? toPay.map(d => {
+        const co = COUNTRIES.find(c => c.id === d.from_country) || {flag:'🌍', name:d.from_country};
+        const rest = d.amount - (d.paid || 0);
+        return `<div class="diplo-item"><div class="info"><div class="title">${co.flag} ${co.name} cobra de você</div><div class="desc">Total: ${fmt(d.amount)} | Pago: ${fmt(d.paid||0)} | Falta: ${fmt(rest)}</div></div><button class="action-btn green" onclick="payDebt(${d.id}, ${rest})">Pagar tudo</button></div>`;
+      }).join('') : '<p style="color:#8aa4c8">Nenhuma dívida a pagar.</p>';
+
+      html += `<h4 style="color:#00c853;margin:14px 0 6px">📤 Dívidas a receber:</h4>`;
+      html += toReceive.length ? toReceive.map(d => {
+        const co = COUNTRIES.find(c => c.id === d.to_country) || {flag:'🌍', name:d.to_country};
+        const rest = d.amount - (d.paid || 0);
+        return `<div class="diplo-item"><div class="info"><div class="title">${co.flag} ${co.name} te deve</div><div class="desc">Total: ${fmt(d.amount)} | Recebido: ${fmt(d.paid||0)} | Falta: ${fmt(rest)}</div></div><button class="action-btn danger" onclick="forgiveDebt(${d.id})">Perdoar</button></div>`;
+      }).join('') : '<p style="color:#8aa4c8">Ninguém te deve.</p>';
+
+      showModal('modal-debts', html);
+    } catch(e){ console.warn('debts', e); }
+  };
+
+  window.payDebt = async function(debtId, rest){
+    try {
+      if ((gameState.economy||0) < rest){ toast("❌ Sem economia suficiente"); return; }
+      const {data:d} = await sb.from('debts').select('*').eq('id', debtId).maybeSingle();
+      if (!d){ toast("❌ Dívida não encontrada"); return; }
+      const {data:cred} = await sb.from('game_states').select('*').eq('country', d.from_country).maybeSingle();
+      gameState.economy -= rest;
+      await sb.from('game_states').update({economy: gameState.economy}).eq('user_id', user.id);
+      if (cred){
+        await sb.from('game_states').update({economy: (cred.economy||0) + rest}).eq('country', d.from_country);
+      }
+      await sb.from('debts').update({paid: d.amount, status: 'paid'}).eq('id', debtId);
+      toast(`✅ Dívida paga: -${fmt(rest)}💰`);
+      updateStats();
+      closeModal('modal-debts');
+      openDebtsPanel();
+    } catch(e){ toast("Erro: " + e.message); }
+  };
+
+  window.forgiveDebt = async function(debtId){
+    if (!confirm("Perdoar essa dívida?")) return;
+    await sb.from('debts').update({status: 'forgiven'}).eq('id', debtId);
+    toast("🕊️ Dívida perdoada");
+    closeModal('modal-debts');
+    openDebtsPanel();
+  };
+
+  // 3) Botão de criar dívida dentro da Diplomacia (ao lado do país)
+  const _origRenderDiplo65 = renderDiplo;
+  renderDiplo = async function(){
+    await _origRenderDiplo65();
+    try {
+      const c = document.getElementById('diplo-content');
+      if (!c || currentDiploTab !== 'countries') return;
+      if (!document.getElementById('debts-btn')){
+        const btn = document.createElement('button');
+        btn.id = 'debts-btn';
+        btn.className = 'btn-full';
+        btn.style.cssText = 'margin-top:8px';
+        btn.textContent = '💸 Dívidas & Boicotes';
+        btn.onclick = window.openDebtsPanel;
+        c.appendChild(btn);
+      }
+      // Adiciona botão "Cobrar" em cada país (se ainda não tem)
+      document.querySelectorAll('#diplo-content .diplo-item').forEach(item => {
+        if (item.querySelector('.debt-btn')) return;
+        const titleEl = item.querySelector('.title');
+        if (!titleEl) return;
+        const co = COUNTRIES.find(c => titleEl.textContent.includes(c.flag));
+        if (!co) return;
+        if (co.id === profile.country) return;
+        const col = item.querySelector('.info').parentElement;
+        const btns = col.querySelector('div[style*="flex-direction:column"]');
+        if (btns && !btns.querySelector('.debt-btn')){
+          const b = document.createElement('button');
+          b.className = 'action-btn debt-btn';
+          b.textContent = '📜 Cobrar';
+          b.onclick = () => {
+            const amt = prompt(`Quanto ${co.name} te deve? (ex: 200000)`);
+            if (amt) window.createDebt(co.id, amt);
+          };
+          btns.appendChild(b);
+        }
+      });
+    } catch(e){}
+  };
+
+  // 4) PAINEL DE CRESCIMENTO MENSAL (pop + economia)
+  // Servidor calcula e grava last_month_* no tick; cliente mostra badge
+  setInterval(async ()=>{
+    try {
+      if (!user || !gameState) return;
+      const {data:gs} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
+      if (!gs) return;
+      const eNow = gs.economy || 0;
+      const pNow = gs.population || 0;
+      const ePrev = gs.last_month_economy || eNow;
+      const pPrev = gs.last_month_population || pNow;
+      const eG = ePrev > 0 ? ((eNow - ePrev) / ePrev * 100) : 0;
+      const pG = pPrev > 0 ? ((pNow - pPrev) / pPrev * 100) : 0;
+      const badge = document.getElementById('growth-badge');
+      if (badge){
+        badge.textContent = `📈 ${eG >= 0 ? '+' : ''}${eG.toFixed(1)}% 💰 | ${pG >= 0 ? '+' : ''}${pG.toFixed(1)}% 👥`;
+        badge.style.color = eG >= 0 ? '#00c853' : '#ff5252';
+      }
+    } catch(e){}
+  }, 30000);
+
+  // 5) Adiciona badge no topbar (crescimento do mês)
+  (function addGrowthBadge(){
+    const bar = document.querySelector('.topbar');
+    if (!bar || document.getElementById('growth-badge')) return;
+    const div = document.createElement('div');
+    div.className = 'stat';
+    div.innerHTML = `<span class="label">📈 Crescimento</span><span class="value" id="growth-badge">—</span>`;
+    bar.appendChild(div);
+  })();
+
+  // 6) Grava snapshot mensal (economia, pop, exército) — quando virar mês
+  //    Roda a cada 1 min e compara com o mês anterior
+  let lastDateKey = '';
+  setInterval(async ()=>{
+    try {
+      if (!user || !gameState || !gameState.game_date) return;
+      const d = gameState.game_date;
+      const key = `${d.year}-${d.month}`;
+      if (lastDateKey && lastDateKey !== key && d.day <= 2){
+        // Virou mês novo → grava snapshot anterior como last_month
+        await sb.from('game_states').update({
+          last_month_economy: gameState.economy,
+          last_month_population: gameState.population,
+          last_month_army: gameState.army
+        }).eq('user_id', user.id);
+        lastDateKey = key;
+      } else if (!lastDateKey) lastDateKey = key;
+    } catch(e){}
+  }, 60000);
+})();
 </script>
 </body>
 </html>
