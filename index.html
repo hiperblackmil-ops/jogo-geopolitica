@@ -5119,6 +5119,133 @@ function startRealtimeUpdate(){
     console.log('✅ Estruturas auditadas:', window.auditarEstruturas());
   }, 2000);
 })();
+  // ============ FIX 63: PAINEL DE INVESTIMENTOS (MÊS + ACUMULADO) ============
+(function(){
+  if (window.__fix63) return;
+  window.__fix63 = true;
+
+  // 1) Painel de investimentos (aba nova dentro de Diplomacia)
+  async function openInvestmentsPanel(){
+    try {
+      const {data:myGS} = await sb.from('game_states').select('*').eq('user_id', user.id).single();
+      if (!myGS) return;
+      const invs = myGS.investments || [];
+      const gainLast = Number(myGS.investment_gain_last_month) || 0;
+      const gainTotal = Number(myGS.investment_gain_total) || 0;
+
+      let html = `<h3>📈 Meus Investimentos</h3>
+        <p style="color:#8aa4c8;font-size:.85em;margin-bottom:10px">
+          💰 Rendimento do último mês: <b>+${fmt(gainLast)}</b><br>
+          📊 Acumulado total: <b>+${fmt(gainTotal)}</b>
+        </p>`;
+
+      if (invs.length === 0){
+        html += `<p style="color:#8aa4c8;text-align:center;padding:20px">Você não tem investimentos ativos.</p>`;
+      } else {
+        html += invs.map(inv => {
+          const co = COUNTRIES.find(c => c.id === inv.target) || {flag:'🌍', name:inv.target};
+          const lastGain = Number(inv.last_gain) || 0;
+          const totalGain = Number(inv.total_gain) || 0;
+          return `<div class="diplo-item">
+            <div class="info">
+              <div class="title">${co.flag} ${co.name}</div>
+              <div class="desc">💰 Investido: ${inv.eco||0} | 🔨 Mão de obra: ${inv.labor||0}</div>
+              <div class="desc">📈 Mês: +${fmt(lastGain)} | 📊 Total: +${fmt(totalGain)}</div>
+            </div>
+            <button class="action-btn danger" onclick="cancelMyInvestment(${inv.id}); closeModal('modal-investments'); openInvestmentsPanel()">Cancelar</button>
+          </div>`;
+        }).join('');
+      }
+      showModal('modal-investments', html);
+    } catch(e){ console.warn('openInvestmentsPanel', e); }
+  }
+  window.openInvestmentsPanel = openInvestmentsPanel;
+
+  // 2) Botão pra abrir o painel dentro da aba Diplomacia → Investimentos (novo tab)
+  const _origRenderDiplo63 = renderDiplo;
+  renderDiplo = async function(){
+    await _origRenderDiplo63();
+    try {
+      const c = document.getElementById('diplo-content');
+      if (!c || currentDiploTab !== 'countries') return;
+      if (!document.getElementById('my-invest-btn')){
+        const btn = document.createElement('button');
+        btn.id = 'my-invest-btn';
+        btn.className = 'btn-full';
+        btn.style.cssText = 'margin-top:8px';
+        btn.textContent = '📈 Meus Investimentos';
+        btn.onclick = window.openInvestmentsPanel;
+        c.appendChild(btn);
+      }
+    } catch(e){}
+  };
+
+  // 3) Toast quando o servidor atualiza o rendimento do mês
+  let lastToastGain = 0;
+  setInterval(async ()=>{
+    try {
+      if (!user || !gameState) return;
+      const {data:myGS} = await sb.from('game_states').select('investment_gain_last_month, investment_gain_total, game_date').eq('user_id', user.id).single();
+      if (!myGS) return;
+      const gainLast = Number(myGS.investment_gain_last_month) || 0;
+      if (gainLast > 0 && gainLast !== lastToastGain){
+        lastToastGain = gainLast;
+        toast(`📈 +${fmt(gainLast)} 💰 de investimento este mês!`);
+      }
+    } catch(e){}
+  }, 30000);
+
+  // 4) Atualiza o servidor pra calcular e guardar o ganho mensal e acumulado
+  //    Isso é feito no game_tick_core (server) — aqui só damos o hook no cliente pra mostrar
+  //    Já existe no SQL anterior, mas se você quer que rode no cliente também (caso o tick não role),
+  //    forçamos um cálculo a cada 30s
+  setInterval(async ()=>{
+    try {
+      if (!user || !gameState) return;
+      const invs = gameState.investments || [];
+      if (invs.length === 0) return;
+
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if (!allGS) return;
+
+      let monthGain = 0;
+      let totalGainNew = 0;
+      const newInvs = invs.map(inv => {
+        const target = allGS.find(g => g.country === inv.target);
+        if (!target) return inv;
+        const prevEco = inv.lastEco || target.economy || 1;
+        const prevLab = inv.lastLabor || target.labor || 1;
+        const ecoGrowth = ((target.economy||0) - prevEco) / Math.max(1, Math.abs(prevEco));
+        const labGrowth = ((target.labor||0) - prevLab) / Math.max(1, Math.abs(prevLab));
+        let gain = 0;
+        if (inv.eco > 0 && ecoGrowth > 0) gain += Math.floor(inv.eco * Math.min(0.5, ecoGrowth));
+        if (inv.labor > 0 && labGrowth > 0) gain += Math.floor(inv.labor * Math.min(0.5, labGrowth));
+        monthGain += gain;
+        totalGainNew += (Number(inv.total_gain) || 0) + gain;
+        return Object.assign({}, inv, {
+          last_gain: gain,
+          total_gain: (Number(inv.total_gain) || 0) + gain,
+          lastEco: target.economy,
+          lastLabor: target.labor
+        });
+      });
+
+      if (monthGain > 0){
+        await sb.from('game_states').update({
+          investments: newInvs,
+          investment_gain_last_month: monthGain,
+          investment_gain_total: (Number(gameState.investment_gain_total) || 0) + monthGain,
+          economy: (gameState.economy || 0) + monthGain
+        }).eq('user_id', user.id);
+        gameState.investments = newInvs;
+        gameState.investment_gain_last_month = monthGain;
+        gameState.investment_gain_total = (Number(gameState.investment_gain_total) || 0) + monthGain;
+        gameState.economy = (gameState.economy || 0) + monthGain;
+        updateStats();
+      }
+    } catch(e){ console.warn('investment calc', e); }
+  }, 30000);
+})();
 </script>
 </body>
 </html>
