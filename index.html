@@ -4861,6 +4861,22 @@ function startRealtimeUpdate(){
     return _origCreate55(cid);
   };
 })();
+  // ============ FIX 55: IMPEDE DUPLICAR game_state ============
+(function(){
+  if(window.__fix55) return;
+  window.__fix55 = true;
+  const _origCreate55 = createInitialState;
+  createInitialState = async function(cid){
+    try {
+      const {data:existing} = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+      if(existing){
+        console.warn('game_state já existe, não vou duplicar');
+        return;
+      }
+    } catch(e){}
+    return _origCreate55(cid);
+  };
+})();
 </script>
 </body>
 </html>
