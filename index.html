@@ -4877,6 +4877,95 @@ function startRealtimeUpdate(){
     return _origCreate55(cid);
   };
 })();
+// ============ REMOVER ESTRUTURAS DO PRÓPRIO PAÍS ============
+(function(){
+  if (window.__fixRemoveStruct) return;
+  window.__fixRemoveStruct = true;
+
+  // Função global que remove uma estrutura
+  window.removeMyStructure = async function(structId){
+    if (!gameState) return;
+    const positions = Array.isArray(gameState.structure_positions) ? gameState.structure_positions : [];
+    const idx = positions.findIndex(s => String(s.id) === String(structId));
+    if (idx < 0) { toast("❌ Estrutura não encontrada"); return; }
+    const removed = positions[idx];
+    const b = BUILDINGS.find(x => x.id === removed.type);
+
+    // Remove do state
+    const newPositions = positions.filter((_, i) => i !== idx);
+    const bCounts = Object.assign({}, gameState.buildings || {});
+    bCounts[removed.type] = Math.max(0, (parseInt(bCounts[removed.type])||0) - 1);
+    if (bCounts[removed.type] === 0) delete bCounts[removed.type];
+    gameState.structure_positions = newPositions;
+    gameState.buildings = bCounts;
+
+    // Devolve metade do custo
+    const refund = b ? Math.floor(b.cost * 0.5) : 0;
+    gameState.economy = (gameState.economy||0) + refund;
+
+    // Reverte bônus defensivos básicos
+    if (removed.type === 'fortress') gameState.defense = Math.max(0, (gameState.defense||0) - 10);
+    if (removed.type === 'barracks') gameState.defense = Math.max(0, (gameState.defense||0) - 5);
+
+    await sb.from('game_states').update({
+      economy: gameState.economy,
+      buildings: gameState.buildings,
+      structure_positions: gameState.structure_positions,
+      defense: gameState.defense
+    }).eq('user_id', user.id);
+
+    toast(`🏚️ ${b ? b.name : removed.type} removida (+${refund}💰 devolvido)`);
+    updateStats();
+    renderBuildContent();
+    if (window.drawAllStructuresSVG) await window.drawAllStructuresSVG();
+  };
+
+  // Torna as estruturas clicáveis com opção de remover (só nas suas)
+  const _origDrawSkin = window.drawStructureSkin;
+  window.drawStructureSkin = function(layer, pt, type, borderCol, ownerColor, scale, structId, owner){
+    const g = _origDrawSkin(layer, pt, type, borderCol, ownerColor, scale);
+    const last = layer.lastElementChild;
+    if (last && last.getAttribute('class') === 'structure-skin'){
+      // Se for do jogador, adiciona click pra remover
+      if (owner === profile.country && structId){
+        last.style.cursor = 'pointer';
+        last.onclick = (ev) => {
+          ev.stopPropagation();
+          const b = BUILDINGS.find(x => x.id === type);
+          if (confirm(`Remover ${b ? b.name : type}? Você recebe metade do custo.`)){
+            window.removeMyStructure(structId);
+          }
+        };
+      }
+    }
+    return g;
+  };
+
+  // Atualiza drawAllStructuresSVG pra passar structId e owner
+  const _origDrawAll = window.drawAllStructuresSVG;
+  window.drawAllStructuresSVG = async function(){
+    const layer = document.querySelector('.structure-layer-v38');
+    if (!layer || !mapBounds) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if (!allGS) return;
+      layer.innerHTML = '';
+      allGS.forEach(g => {
+        if (g.eliminated) return;
+        const ownerColor = countryColor(g.country);
+        const positions = Array.isArray(g.structure_positions) ? g.structure_positions : [];
+        positions.forEach(s => {
+          const pt = projectLatLng(s.lat, s.lng);
+          if (!pt) return;
+          const scale = window.getStructureScale ? window.getStructureScale(s.state_id || s.iso) : 0.18;
+          window.drawStructureSkin(layer, pt, s.type, ownerColor, ownerColor, scale, s.id, g.country);
+        });
+      });
+    } catch(e){ console.error(e); }
+  };
+
+  setTimeout(()=>{ if (window.drawAllStructuresSVG) window.drawAllStructuresSVG(); }, 1500);
+})();
 </script>
 </body>
 </html>
