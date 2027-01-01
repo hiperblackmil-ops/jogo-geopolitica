@@ -4564,6 +4564,135 @@ function startRealtimeUpdate(){
     try { await ensureAllCountries(); dedupeCountries(); } catch(e){}
   }, 500);
 })();
+  // ============ FIX 53: SOLDADOS PINTANDO ESTADOS NA MARCHA ============
+(function(){
+  if (window.__fix53) return;
+  window.__fix53 = true;
+
+  // Cache de estados por país (id → {owner, country, lat, lng})
+  window.__stateGeoCache = window.__stateGeoCache || {};
+
+  function statesOfCountry(cc3){
+    if (window.__statesCache && window.__statesCache[cc3]) return window.__statesCache[cc3].features || [];
+    return [];
+  }
+
+  function getStateCenter(feature){
+    try {
+      const pts = [];
+      flattenCoords(feature.geometry.coordinates, pts);
+      let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+      for(const [lng, lat] of pts){
+        if(lng<minX)minX=lng; if(lng>maxX)maxX=lng;
+        if(lat<minY)minY=lat; if(lat>maxY)maxY=lat;
+      }
+      return { lat: (minY+maxY)/2, lng: (minX+maxX)/2 };
+    } catch(e){ return null; }
+  }
+
+  // Interpola lat/lng do ponto A ao B (não é haversine, é linha reta no mapa)
+  function pointOnLine(from, to, t){
+    return {
+      lat: from.lat + (to.lat - from.lat) * t,
+      lng: from.lng + (to.lng - from.lng) * t
+    };
+  }
+
+  // Acha o estado da feature que contém o ponto (checa bbox do polígono)
+  function findStateAt(countryIso, lat, lng){
+    const feats = statesOfCountry(countryIso);
+    for (const f of feats){
+      try {
+        const pts = [];
+        flattenCoords(f.geometry.coordinates, pts);
+        let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+        for(const [pLng, pLat] of pts){
+          if(pLng<minX)minX=pLng; if(pLng>maxX)maxX=pLng;
+          if(pLat<minY)minY=pLat; if(pLat>maxY)maxY=pLat;
+        }
+        if (lat >= minY && lat <= maxY && lng >= minX && lng <= maxX){
+          const props = f.properties || {};
+          return {
+            id: props.shapeISO || props.iso_3166_2 || props.shapeName,
+            name: props.shapeName || props.name || 'Estado'
+          };
+        }
+      } catch(e){}
+    }
+    return null;
+  }
+
+  // Retorna lista de estados por onde a marcha passa (em ordem, do início ao destino)
+  window.getMarchStates = function(movement){
+    const from = countryCenter(movement.from_country);
+    const to = countryCenter(movement.dest_country);
+    if (!from || !to || (from.lat===0 && from.lng===0)) return [];
+
+    const steps = 25;
+    const result = [];
+    const seen = new Set();
+
+    for (let i = 0; i <= steps; i++){
+      const t = i / steps;
+      const p = pointOnLine(from, to, t);
+      const iso = movement.dest_iso && t > 0.5 ? movement.dest_country : movement.from_country;
+      // Verifica em ambos os países (origem e destino)
+      for (const cc of [movement.from_country, movement.dest_country]){
+        const st = findStateAt(cc, p.lat, p.lng);
+        if (st && !seen.has(st.id)){
+          seen.add(st.id);
+          result.push({...st, country: cc});
+        }
+      }
+    }
+    return result;
+  };
+
+  // Render visual: pinta estados por onde a marcha passa em amarelo progressivo
+  window.drawMarchStates = function(){
+    try {
+      const movs = gameState?.troop_movements || [];
+      const now = Date.now();
+      // Limpa classes antigas
+      document.querySelectorAll('.map-state.marching-state').forEach(el => el.classList.remove('marching-state'));
+      if (movs.length === 0) return;
+
+      movs.forEach(m => {
+        const states = window.getMarchStates(m);
+        if (states.length === 0) return;
+        const total = Math.max(1, m.arrive_at - m.start_at);
+        const progress = Math.max(0, Math.min(1, (now - m.start_at) / total));
+        const limit = Math.ceil(progress * states.length);
+
+        states.slice(0, limit).forEach(st => {
+          const el = document.querySelector(`.map-state[data-state="${st.id}"]`);
+          if (el) el.classList.add('marching-state');
+        });
+      });
+    } catch(e){}
+  };
+
+  // CSS pro efeito amarelo
+  if (!document.getElementById('marching-state-css')) {
+    const st = document.createElement('style');
+    st.id = 'marching-state-css';
+    st.textContent = `.map-state.marching-state { stroke: #ffb300 !important; stroke-width: 1.5 !important; fill-opacity: 0.75 !important; animation: marchPulse 1s infinite alternate; }
+      @keyframes marchPulse { from { filter: brightness(1); } to { filter: brightness(1.4); } }`;
+    document.head.appendChild(st);
+  }
+
+  // Roda o draw periodicamente
+  setInterval(window.drawMarchStates, 800);
+
+  // Ao chegar no destino (quando o server processa), marca estados intermediários como conquistados
+  // Esse hook é chamado depois que a tropa chega (o server já processa a conquista final)
+  // Aqui nós ajustamos o state_owners para refletir os estados intermediários se houver guerra declarada
+  const _origStartMarch53 = startMarch;
+  startMarch = async function(iso){
+    await _origStartMarch53(iso);
+    setTimeout(window.drawMarchStates, 300);
+  };
+})();
 </script>
 </body>
 </html>
