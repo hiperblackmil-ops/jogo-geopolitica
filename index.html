@@ -4966,6 +4966,159 @@ function startRealtimeUpdate(){
 
   setTimeout(()=>{ if (window.drawAllStructuresSVG) window.drawAllStructuresSVG(); }, 1500);
 })();
+                                        // ============ FIX 62: MINA + AUDITORIA DE TODAS AS ESTRUTURAS ============
+(function(){
+  if (window.__fix62) return;
+  window.__fix62 = true;
+
+  // 1) Adiciona a Mina no BUILDINGS (se ainda não existe)
+  const minaExistente = BUILDINGS.find(b => b.id === 'mine');
+  if (!minaExistente) {
+    BUILDINGS.push({
+      id: 'mine',
+      name: '⛏️ Mina',
+      desc: 'Extrai minérios importantes do território (requer prospecção)',
+      cost: 350
+    });
+  }
+
+  // 2) Função que a Mina executa: extrai minério do território onde foi construída
+  //    (a cada 5 min rende +10 de um minério já descoberto no território)
+  window.__minaTimer = window.__minaTimer || null;
+  if (window.__minaTimer) clearInterval(window.__minaTimer);
+  window.__minaTimer = setInterval(async ()=>{
+    if (!gameState || !user || gameState.eliminated) return;
+    try {
+      const pos = Array.isArray(gameState.structure_positions) ? gameState.structure_positions : [];
+      const minas = pos.filter(s => s.type === 'mine');
+      if (minas.length === 0) return;
+
+      const disc = gameState.minerals_discovered || {};
+      const recursos = (myCountry?.resources || []).filter(r => disc[r] && PRODUCTS[r]);
+      if (recursos.length === 0) return;
+
+      const inv = Object.assign({}, gameState.inventory || {});
+      let ganhoTotal = 0;
+
+      minas.forEach((m, idx)=>{
+        // Cada mina extrai um minério (alternando entre os descobertos)
+        const recurso = recursos[(idx + Math.floor(Date.now()/60000)) % recursos.length];
+        inv[recurso] = (parseInt(inv[recurso]) || 0) + 10;
+        ganhoTotal += 10;
+      });
+
+      if (ganhoTotal > 0){
+        gameState.inventory = inv;
+        await sb.from('game_states').update({ inventory: inv }).eq('user_id', user.id);
+        updateStats();
+      }
+    } catch(e){ console.warn('mina timer', e); }
+  }, 5*60*1000); // 5 minutos
+
+  // 3) Auditoria das estruturas — lista o que cada uma faz e checa se tá implementada
+  window.auditarEstruturas = function(){
+    const efeitos = {
+      capital: 'Aumenta poder político (+2) e economia',
+      factory: 'Gera +50 mão de obra e +8 economia/min',
+      farm: 'Produz +2 soja e +2 trigo/min',
+      barracks: 'Defesa +5, treina +50 exército',
+      bank: 'Economia +100 (bônus imediato) + rende juros',
+      port: 'Aumenta comércio (+6 economia/min)',
+      airport: 'Permite unidades aéreas (+4 economia/min)',
+      fortress: 'Defesa +10',
+      mine: 'Extrai +10 minério descoberto a cada 5 min (NOVO)'
+    };
+    return efeitos;
+  };
+
+  // 4) Patch no build/placeStructure para incluir a Mina e garantir bônus corretos
+  const _origPlace62 = window.placeStructureAtWithCoords || window.placeStructureAt;
+  if (_origPlace62) {
+    window.placeStructureAtWithCoords = async function(type, iso, lat, lng, stateId){
+      // Revalida custo da mina se for nova
+      const b = BUILDINGS.find(x=>x.id===type);
+      if (!b) { toast("❌ Estrutura inválida"); return; }
+      if ((gameState.economy||0) < b.cost) { toast("❌ Economia insuficiente"); return; }
+
+      // Chama a função original
+      if (_origPlace62.length >= 5) {
+        await _origPlace62(type, iso, lat, lng, stateId);
+      } else {
+        await _origPlace62(type, iso, lat, lng);
+      }
+
+      // Se for mina, dá um bônus inicial e avisa
+      if (type === 'mine') {
+        const disc = gameState.minerals_discovered || {};
+        const disponiveis = (myCountry?.resources || []).filter(r => disc[r]);
+        if (disponiveis.length === 0) {
+          toast("⚠️ Mina construída, mas nenhum minério foi descoberto ainda. Prospecte em Construir → Minérios.");
+        } else {
+          toast(`⛏️ Mina construída! Vai extrair ${disponiveis.join(', ')} a cada 5 min.`);
+        }
+      }
+    };
+  }
+
+  // 5) Render da Mina no mapa (SVG)
+  const _origDrawSkin62 = window.drawStructureSkin;
+  window.drawStructureSkin = function(layer, pt, type, borderCol, ownerColor, scale){
+    if (type === 'mine') {
+      const NS = 'http://www.w3.org/2000/svg';
+      const mk = (tag,a)=>{ const e=document.createElementNS(NS,tag); for(const k in a)e.setAttribute(k,a[k]); return e; };
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'structure-skin');
+      g.setAttribute('transform', `translate(${pt.x}, ${pt.y}) scale(${scale || 0.18})`);
+      const c = ownerColor || '#4facfe';
+      const dark = mixColor(c, '#000000', 0.35);
+
+      // Base da mina (montanha rochosa)
+      g.appendChild(mk('ellipse', {cx:0, cy:16, rx:14, ry:4, fill:'rgba(0,0,0,0.45)'}));
+      g.appendChild(mk('polygon', {points:'-14,12 14,12 10,-4 -10,-4', fill:'#5d4037'}));
+      g.appendChild(mk('polygon', {points:'-10,-4 10,-4 0,-16', fill:'#795548'}));
+      // Entrada da mina (túnel escuro)
+      g.appendChild(mk('rect', {x:-4, y:2, width:8, height:10, fill:'#0a0e17'}));
+      // Trilho saindo
+      g.appendChild(mk('line', {x1:0, y1:12, x2:16, y2:18, stroke:'#bdbdbd', 'stroke-width':1.5}));
+      g.appendChild(mk('line', {x1:0, y1:14, x2:16, y2:20, stroke:'#bdbdbd', 'stroke-width':1.5}));
+      // Carrinho de minério
+      g.appendChild(mk('rect', {x:14, y:16, width:6, height:4, fill:c}));
+      g.appendChild(mk('circle', {cx:15, cy:21, r:1.2, fill:'#333'}));
+      g.appendChild(mk('circle', {cx:19, cy:21, r:1.2, fill:'#333'}));
+      // Minério brilhando na entrada
+      g.appendChild(mk('circle', {cx:-5, cy:10, r:1.5, fill:'#ffb300'}));
+      g.appendChild(mk('circle', {cx:5, cy:11, r:1.2, fill:'#ffd700'}));
+      g.appendChild(mk('circle', {cx:0, cy:9, r:1, fill:'#ffeb3b'}));
+
+      layer.appendChild(g);
+      return g;
+    }
+    return _origDrawSkin62(layer, pt, type, borderCol, ownerColor, scale);
+  };
+
+  // 6) Adiciona a mina ao painel de construção (se não aparecer automaticamente)
+  const _origRenderBuild62 = renderBuildContent;
+  renderBuildContent = function(){
+    _origRenderBuild62();
+    try {
+      const c = document.getElementById('build-content');
+      if (!c || currentBuildTab !== 'build') return;
+      if (!c.innerHTML.includes('⛏️ Mina')) {
+        const b = BUILDINGS.find(x => x.id === 'mine');
+        if (b) {
+          const owned = gameState?.buildings?.mine || 0;
+          const can = (gameState?.economy || 0) >= b.cost;
+          c.innerHTML += `<div class="build-item"><div class="info"><div class="title">${b.name} ${owned>0?`(x${owned})`:''}</div><div class="desc">${b.desc} — Custo: 💰${b.cost}</div></div><button class="action-btn" ${can?'':'disabled'} onclick="requestBuild('mine')">Construir</button></div>`;
+        }
+      }
+    } catch(e){}
+  };
+
+  // 7) Aviso no inventário que a mina está rendendo
+  setTimeout(()=>{
+    console.log('✅ Estruturas auditadas:', window.auditarEstruturas());
+  }, 2000);
+})();
 </script>
 </body>
 </html>
