@@ -4490,6 +4490,80 @@ function startRealtimeUpdate(){
     }
   };
 })();
+  // ============ FIX 52: REVOLTA + DUPLICATA DE PAÍS + LIMPEZA ============
+(function(){
+  if (window.__fix52) return;
+  window.__fix52 = true;
+
+  // 1) setTax corrigido — reduz revolta proporcionalmente quando baixa imposto
+  setTax = async function(v){
+    const old = parseInt(gameState.tax_rate) || 10;
+    gameState.tax_rate = v;
+
+    let rev = parseInt(gameState.revolt_risk) || 0;
+    if (v > 30) {
+      const delta = v - Math.max(old, 30);
+      if (delta > 0) rev += delta;
+    } else {
+      // imposto baixou/está <= 30 → reduz revolta pela metade ou zera se <= 15
+      if (v <= 15) rev = Math.max(0, Math.floor(rev * 0.5));
+      else rev = Math.max(0, Math.floor(rev * 0.7));
+    }
+    if (v > old && v > 30) rev += 0;
+    if (v < old && old > 30) rev = Math.max(0, rev - Math.floor((old - v) * 0.5));
+
+    gameState.revolt_risk = Math.max(0, Math.min(100, rev));
+    await sb.from('game_states').update({ tax_rate:v, revolt_risk:gameState.revolt_risk }).eq('user_id', user.id);
+    toast(`📊 Imposto ${v}% — revolta ${gameState.revolt_risk}%`);
+    renderBuildContent();
+    updateStats();
+  };
+
+  // 2) Remove país duplicado no COUNTRIES
+  function dedupeCountries(){
+    const seen = new Set();
+    const clean = [];
+    (COUNTRIES || []).forEach(c => {
+      const key = (c.id || '').toUpperCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      clean.push(c);
+    });
+    COUNTRIES.length = 0;
+    clean.forEach(c => COUNTRIES.push(c));
+  }
+
+  const _origEnsure52 = ensureAllCountries;
+  ensureAllCountries = async function(){
+    await _origEnsure52();
+    dedupeCountries();
+    return true;
+  };
+
+  // 3) renderMap: garante que cada iso aparece só uma vez (senão pega paths duplicados)
+  const _origRenderMap52 = renderMap;
+  renderMap = async function(){
+    await _origRenderMap52();
+    try {
+      const svg = document.getElementById('map-svg');
+      if (!svg) return;
+      const group = document.getElementById('map-group');
+      if (!group) return;
+      const paths = group.querySelectorAll('path.map-country');
+      const seen = new Set();
+      paths.forEach(p => {
+        const iso = p.getAttribute('data-iso');
+        if (seen.has(iso)) p.remove();
+        else seen.add(iso);
+      });
+    } catch(e){}
+  };
+
+  // 4) Roda dedupe já
+  setTimeout(async ()=>{
+    try { await ensureAllCountries(); dedupeCountries(); } catch(e){}
+  }, 500);
+})();
 </script>
 </body>
 </html>
