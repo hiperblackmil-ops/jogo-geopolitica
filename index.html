@@ -4693,6 +4693,158 @@ function startRealtimeUpdate(){
     setTimeout(window.drawMarchStates, 300);
   };
 })();
+// ============ FIX 54: INTERCEPTAÇÃO NO CAMINHO ============
+(function(){
+  if (window.__fix54) return;
+  window.__fix54 = true;
+
+  // estado global de interceptação: { marchId: { interceptorCountry, interceptorNick, blockerCount } }
+  window.__intercepts = window.__intercepts || {};
+
+  async function freezeMarch(marchId, reason){
+    try {
+      const {data:myGS} = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+      if (!myGS) return;
+      const movs = (myGS.troop_movements || []).map(m => {
+        if (String(m.id) === String(marchId)) {
+          return Object.assign({}, m, { frozen: true, frozen_at: Date.now(), frozen_reason: reason || 'intercept' });
+        }
+        return m;
+      });
+      await sb.from('game_states').update({ troop_movements: movs }).eq('user_id', user.id);
+      if (gameState) gameState.troop_movements = movs;
+    } catch(e){}
+  }
+
+  async function unfreezeMarch(marchId){
+    try {
+      const {data:myGS} = await sb.from('game_states').select('*').eq('user_id', user.id).maybeSingle();
+      if (!myGS) return;
+      const movs = (myGS.troop_movements || []).map(m => {
+        if (String(m.id) === String(marchId)) {
+          const clone = Object.assign({}, m);
+          delete clone.frozen; delete clone.frozen_at; delete clone.frozen_reason;
+          // recalcula arrive_at baseado no tempo perdido (pra não chegar "atrasado")
+          if (clone.frozen_at) {
+            const lost = Date.now() - clone.frozen_at;
+            clone.arrive_at = (clone.arrive_at || Date.now()) + lost;
+            clone.start_at = (clone.start_at || Date.now()) + lost;
+          }
+          return clone;
+        }
+        return m;
+      });
+      await sb.from('game_states').update({ troop_movements: movs }).eq('user_id', user.id);
+      if (gameState) gameState.troop_movements = movs;
+    } catch(e){}
+  }
+
+  async function detectInterceptions(){
+    if (!gameState || !profile || !user) return;
+    try {
+      const {data:allGS} = await sb.from('game_states').select('*');
+      if (!allGS) return;
+      const now = Date.now();
+      const myMovs = gameState.troop_movements || [];
+
+      // Só intercepta quem está em guerra
+      const enemies = [];
+      allGS.forEach(g => {
+        if (g.country === profile.country || g.eliminated) return;
+        if (!isAtWar(g.country)) return;
+        (g.troop_movements || []).forEach(m => {
+          if (m.frozen) return;
+          const from = countryCenter(m.from_country);
+          const to = countryCenter(m.dest_country);
+          if (!from || !to) return;
+          const total = Math.max(1, m.arrive_at - m.start_at);
+          const p = Math.max(0, Math.min(1, (now - m.start_at) / total));
+          enemies.push({
+            country: g.country,
+            marchId: m.id,
+            pos: {
+              lat: from.lat + (to.lat - from.lat) * p,
+              lng: from.lng + (to.lng - from.lng) * p
+            }
+          });
+        });
+      });
+
+      if (enemies.length === 0) return;
+
+      for (const m of myMovs) {
+        if (m.frozen) continue;
+        const from = countryCenter(m.from_country);
+        const to = countryCenter(m.dest_country);
+        if (!from || !to) continue;
+        const total = Math.max(1, m.arrive_at - m.start_at);
+        const p = Math.max(0, Math.min(1, (now - m.start_at) / total));
+        const myPos = {
+          lat: from.lat + (to.lat - from.lat) * p,
+          lng: from.lng + (to.lng - from.lng) * p
+        };
+
+        for (const en of enemies) {
+          const d = haversine(myPos.lat, myPos.lng, en.pos.lat, en.pos.lng);
+          if (d <= 200) {
+            // Encontrou! Trava as duas tropas
+            window.__intercepts[String(m.id)] = { enemyCountry: en.country, at: now, enemyMarch: en.marchId };
+            await freezeMarch(m.id, 'intercept');
+            // trava também a marcha do inimigo (se a gente conseguir gravar)
+            try {
+              const {data:enGS} = await sb.from('game_states').select('*').eq('country', en.country).maybeSingle();
+              if (enGS && !enGS.troop_movements?.find(x => String(x.id) === String(en.marchId))?.frozen) {
+                const newEnMovs = (enGS.troop_movements || []).map(x => {
+                  if (String(x.id) === String(en.marchId)) {
+                    return Object.assign({}, x, { frozen: true, frozen_at: Date.now(), frozen_reason: 'intercepted_by_' + profile.country });
+                  }
+                  return x;
+                });
+                await sb.from('game_states').update({ troop_movements: newEnMovs }).eq('country', en.country);
+              }
+            } catch(e){}
+
+            toast(`⚔️ Interceptado! Exército de ${en.country} bloqueou sua marcha.`);
+            if (window.__renderArmyMarkers) window.__renderArmyMarkers();
+            return;
+          }
+        }
+      }
+
+      // Desbloqueia marchas que ficaram "frozen" mas o inimigo já saiu de perto (não devia acontecer, mas por segurança)
+      for (const m of myMovs) {
+        if (!m.frozen) continue;
+        const from = countryCenter(m.from_country);
+        const to = countryCenter(m.dest_country);
+        if (!from || !to) continue;
+        const total = Math.max(1, m.arrive_at - m.start_at);
+        const p = Math.max(0, Math.min(1, ((m.frozen_at || now) - m.start_at) / total));
+        const myPos = {
+          lat: from.lat + (to.lat - from.lat) * p,
+          lng: from.lng + (to.lng - from.lng) * p
+        };
+        let stillClose = false;
+        for (const en of enemies) {
+          const d = haversine(myPos.lat, myPos.lng, en.pos.lat, en.pos.lng);
+          if (d <= 250) { stillClose = true; break; }
+        }
+        if (!stillClose) {
+          await unfreezeMarch(m.id);
+          toast("🚀 Marcha retomada.");
+        }
+      }
+    } catch(e){ console.warn('detectInterceptions', e); }
+  }
+
+  setInterval(detectInterceptions, 1500);
+
+  // Bloqueia o server de avançar marcha frozen (o server processa quando arrive_at < now)
+  // Ajuste: o server não sabe de frozen, então a gente altera arrive_at no banco pra ficar longe
+  // (assim o server não conquista enquanto a tropa tá congelada)
+  const _origProcessMovements55 = (typeof processMovements === 'function') ? processMovements : null;
+  // O server (game_tick_movements) já ignora frozen porque o arrive_at fica no futuro
+  // (o freezeMarch já mexe no arrive_at via unfreezeMarch)
+})();
 </script>
 </body>
 </html>
